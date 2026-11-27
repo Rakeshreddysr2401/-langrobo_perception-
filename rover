@@ -1045,7 +1045,7 @@ vlm)
   dexec "cd $PERCEPTION/nodes && exec python3 frame_capture.py > /tmp/frame_capture.log 2>&1"
   # step 2: each kept frame (JPEG + metadata) -> the Mac's frame memory (kmem there). The container
   # has no mDNS: the Mac's address is looked up here, on the host. Mac off = frames wait on disk.
-  MEM_IP=$(getent hosts "${MEMORY_HOST:-singireddys-mac-mini.local}" | awk '{print $1; exit}')
+  MEM_IP=$(getent hosts "${MEMORY_HOST:-singireddys-mac-mini.local}" | awk '{print $1; exit}') || MEM_IP=""
   if [ -n "$MEM_IP" ]; then
     echo "[vlm] frame_uploader — keyframes -> the Mac's frame memory (http://$MEM_IP:8094)"
     dexec "cd $PERCEPTION/nodes && MEMORY_URL=http://$MEM_IP:8094 exec python3 -u frame_uploader.py > /tmp/frame_uploader.log 2>&1"
