@@ -35,9 +35,26 @@ def pending():
     return out
 
 
+class BadFrame(Exception):
+    """This frame's own files are unreadable; the Mac is fine."""
+
+
+def load(base):
+    try:
+        with open(base + '.json') as f:
+            meta = json.load(f)
+        with open(base + '.jpg', 'rb') as f:
+            jpeg = f.read()
+    except (ValueError, FileNotFoundError) as e:
+        raise BadFrame(e) from e
+    if not jpeg:
+        raise BadFrame('empty jpeg')
+    return meta, jpeg
+
+
 def send(base):
-    meta = json.load(open(base + '.json'))
-    body = {'meta': meta, 'jpeg': base64.b64encode(open(base + '.jpg', 'rb').read()).decode()}
+    meta, jpeg = load(base)
+    body = {'meta': meta, 'jpeg': base64.b64encode(jpeg).decode()}
     r = urllib.request.Request(URL + '/ingest', json.dumps(body).encode(), {'Content-Type': 'application/json'})
     res = json.load(urllib.request.urlopen(r, timeout=20))
     if not res.get('ok'):
@@ -60,6 +77,14 @@ def main():
                 if down_since:
                     print(f'[frame_uploader] memory back after {time.time() - down_since:.0f} s', flush=True)
                     down_since = None
+            except BadFrame as e:
+                # A power cut leaves 0-byte files. One of them, first in the queue, read as "memory
+                # not reachable" and held back every newer frame (2026-12-02: 995 waiting).
+                try:
+                    os.replace(base + '.json', base + '.json.bad')
+                except FileNotFoundError:
+                    pass                    # pruned meanwhile
+                print(f'[frame_uploader] unreadable frame set aside: {base} ({e})', flush=True)
             except Exception as e:
                 if down_since is None:
                     down_since = time.time()
