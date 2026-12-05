@@ -1,9 +1,12 @@
 // ============================================================
 //  Rover Firmware v2  —  micro-ROS2 on ESP32   (BTS7960 + encoders)
 //
-//  Hardware : ESP32 DevKit V1, 2x BTS7960 (IBT-2), 4x Rhino GB37 encoder DC
-//             motors (12V, 180/193 RPM, 1:30 gear), differential drive
-//             (2 motors per side, paralleled onto ONE BTS7960 per side).
+//  Hardware : ESP32 DevKit V1, 2x BTS7960 (IBT-2), 4 geared DC motors,
+//             differential (skid) drive, 2 motors per side paralleled onto ONE
+//             BTS7960 per side. Since 2026-12-05 only the two REAR motors have
+//             their encoders wired (FRONT_ENCODERS 0): one driver per side means
+//             the firmware can only command two things, so one encoder per side
+//             is all the speed loop and odometry can use.
 //  Transport: USB serial -> micro_ros_agent on Pi5 (/dev/ttyUSB0 @115200)
 //             (UROS_SERIAL 1, since 2026-10-07). UROS_SERIAL 0 = the old WiFi
 //             UDP link to 192.168.1.16:8888, with OTA.
@@ -24,14 +27,18 @@
 //  OUT  /wheel_ticks geometry_msgs/Quaternion  x=LF y=LR z=RF w=RR         @20 Hz
 //                    CUMULATIVE counts, direction-corrected. Prefer these to
 //                    /wheel_state for odometry: totals survive dropped messages,
-//                    velocities do not, and four values expose a slipping wheel.
+//                    velocities do not. With FRONT_ENCODERS 0 the front slots
+//                    carry the rear wheel of the same side (x = y, z = w), so
+//                    readers that average a side keep working unchanged.
 //  OUT  /wheel_odom  geometry_msgs/Vector3     x, y (m), z = theta (rad)   @20 Hz
 //                    integrated on-board at the full 50 Hz. Not nav_msgs/Odometry
 //                    — that carries two 6x6 covariance blocks, ~700 bytes, over a
 //                    512-byte micro-ROS MTU. Wrap it Jetson-side where bandwidth
 //                    is free.
 //  OUT  /rover_diag  geometry_msgs/Vector3     x=loop() Hz y=free heap KB
-//                    z=agent state              @1 Hz
+//                    z=agent state + 10*left fault + 20*right fault  @1 Hz
+//                    (fault = that side's encoder read nothing while its motor
+//                    was pushed hard: motors held stopped, see SAFETY)
 //                    Exists because the 1 Hz telemetry fault of 2026-08-15 took a
 //                    day to find, purely because nothing reported how fast loop()
 //                    was running. x should read in the hundreds.
@@ -42,6 +49,9 @@
 //  ── SAFETY ───────────────────────────────────────────────────────────────────
 //  500 ms /cmd_vel watchdog (silence -> stop). Motors driven ONLY while the agent
 //  is connected AND a fresh command exists. Agent-reconnect state machine.
+//  Encoder-dead guard: a side pushed at >= 50 % duty for 1 s with zero counts
+//  latches a fault and both sides stop (a closed loop on a dead encoder would
+//  otherwise run to full power). Cleared by a zero command held 0.5 s.
 //
 //  ── TOOLCHAIN (ESP32 Arduino core 3.x + micro_ros_arduino) ──────────────────
 //   * core 3.x LEDC is by-PIN: ledcAttach(pin,freq,res) + ledcWrite(pin,duty).
@@ -53,8 +63,8 @@
 //  ── WIRING ───────────────────────────────────────────────────────────────────
 //    Left  BTS7960 : RPWM=18 LPWM=19 R_EN=21 L_EN=22
 //    Right BTS7960 : RPWM=23 LPWM=5  R_EN=27 L_EN=13
-//    Encoders (A,B): Left-Front 34/35   Left-Rear  36/39
-//                    Right-Front 32/33  Right-Rear 25/26
+//    Encoders (A,B): Left-Rear  36/39   Right-Rear 25/26   (used)
+//                    Left-Front 34/35   Right-Front 32/33  (FRONT_ENCODERS 1 only)
 //    Encoder power : Blue=3V3, Black=GND, Green=C1(A), Yellow=C2(B)
 //
 //  LIBRARIES: micro_ros_arduino (jazzy) + ESP32Encoder (madhephaestus)
@@ -113,7 +123,10 @@ const char* OTA_HOSTNAME = "rover-esp32";
 #define R_REN  27
 #define R_LEN  13
 
-// ── Encoder pins — ALL FOUR wheels (A,B per wheel) ───────────────────────────
+// ── Encoder pins (A,B per wheel) ─────────────────────────────────────────────
+// 0 (since 2026-12-05): rear encoders only; the front pins are NOT attached, so
+// an unplugged front input cannot inject noise counts. 1: all four, as before.
+#define FRONT_ENCODERS 0
 #define ENC_LF_A 34
 #define ENC_LF_B 35
 #define ENC_LR_A 36   // VP — input-only
@@ -130,16 +143,22 @@ const char* OTA_HOSTNAME = "rover-esp32";
 // ╔════════════════════════ CALIBRATION ═══════════════════════════════════════╗
 #define WHEEL_DIAMETER_M 0.085f   // 85 mm tyre OD
 #define WHEEL_BASE_M     0.34f    // 34 cm between L<->R wheel centres
-#define ENCODER_CPR      1560.0f  // 13 PPR * 4 (quad) * 30 gear = counts / wheel rev
-#define MAX_WHEEL_VEL    0.86f    // m/s at full PWM = (193/60)*PI*0.085
+// Counts per WHEEL turn, measured by hand 2026-12-05 (one turn = 4830 on the new
+// motors' encoders; the old Rhino GB37 1:30 was 1560). The Jetson's
+// pose/nodes/fusion2.py METRES_PER_COUNT must use the same number.
+#define ENCODER_CPR      4830.0f
+// Wheel speed at full duty, wheels lifted, 12 V: measured 2026-12-05 open loop,
+// speed = 0.828 m/s x duty (straight line through 0, 17-59 % duty).
+#define MAX_WHEEL_VEL    0.83f
 
-// Direction flags — SET FROM BENCH TEST (right side mirror-mounted -> inverted).
+// Direction flags. Motors: right side mirror-mounted -> inverted.
+// Encoders (2026-12-05 bench, forward command): left-rear counted down, right-rear up.
 #define L_MOTOR_DIR (+1)
 #define R_MOTOR_DIR (-1)
 #define ENC_LF_DIR (+1)
-#define ENC_LR_DIR (+1)
+#define ENC_LR_DIR (-1)
 #define ENC_RF_DIR (-1)
-#define ENC_RR_DIR (-1)
+#define ENC_RR_DIR (+1)
 // ╚═════════════════════════════════════════════════════════════════════════════╝
 
 #define WHEEL_CIRC       (float)(M_PI * WHEEL_DIAMETER_M)
@@ -154,6 +173,12 @@ volatile float gKp = 0.6f;
 volatile float gKi = 2.0f;
 volatile float gMinDuty = 0.08f;            // static-friction breakaway
 float integL = 0.0f, integR = 0.0f;         // PID integrators (control task only)
+
+// Encoder-dead guard (see SAFETY in the header)
+#define DEAD_DUTY       0.5f   // |duty| at or above this ...
+#define DEAD_MS         1000   // ... for this long with zero counts -> fault
+#define FAULT_CLEAR_MS  500    // zero command held this long clears it
+volatile bool gFaultL = false, gFaultR = false;
 
 #define DEBUG_SERIAL (!UROS_SERIAL)  // control task prints IN/OUT at ~2 Hz @115200 (WiFi build only)
 
@@ -256,11 +281,16 @@ float pidStep(float target, float meas, float &integ, float dt) {
 
 // ── Control task — GUARANTEED 50 Hz, independent of micro-ROS/WiFi ───────────
 void controlTask(void* /*arg*/) {
-    long lLF = (long)encLF.getCount() * ENC_LF_DIR;
     long lLR = (long)encLR.getCount() * ENC_LR_DIR;
-    long lRF = (long)encRF.getCount() * ENC_RF_DIR;
     long lRR = (long)encRR.getCount() * ENC_RR_DIR;
+#if FRONT_ENCODERS
+    long lLF = (long)encLF.getCount() * ENC_LF_DIR;
+    long lRF = (long)encRF.getCount() * ENC_RF_DIR;
+#else
+    long lLF = lLR, lRF = lRR;
+#endif
     uint32_t lastUs = micros();
+    uint32_t deadMsL = 0, deadMsR = 0, zeroMs = 0;   // guard timers (ms)
     TickType_t wake = xTaskGetTickCount();
     const TickType_t period = pdMS_TO_TICKS(1000 / CONTROL_HZ);   // 20 ms
     uint16_t dbg = 0;
@@ -273,11 +303,16 @@ void controlTask(void* /*arg*/) {
         lastUs = nowUs;
         if (dt <= 0.0f) continue;
 
-        // measure per-side velocity (average both encoders on each side)
-        long cLF = (long)encLF.getCount() * ENC_LF_DIR;
+        // measure per-side velocity: the rear encoder (both encoders averaged
+        // when FRONT_ENCODERS 1)
         long cLR = (long)encLR.getCount() * ENC_LR_DIR;
-        long cRF = (long)encRF.getCount() * ENC_RF_DIR;
         long cRR = (long)encRR.getCount() * ENC_RR_DIR;
+#if FRONT_ENCODERS
+        long cLF = (long)encLF.getCount() * ENC_LF_DIR;
+        long cRF = (long)encRF.getCount() * ENC_RF_DIR;
+#else
+        long cLF = cLR, cRF = cRR;   // published in the front slots, see header
+#endif
         long dLF = cLF - lLF; lLF = cLF;
         long dLR = cLR - lLR; lLR = cLR;
         long dRF = cRF - lRF; lRF = cRF;
@@ -306,8 +341,22 @@ void controlTask(void* /*arg*/) {
 
         float wL = tvx - twz * WHEEL_BASE_M * 0.5f;
         float wR = tvx + twz * WHEEL_BASE_M * 0.5f;
-        driveSide(L_RPWM, L_LPWM, L_MOTOR_DIR, pidStep(wL, velL, integL, dt));
-        driveSide(R_RPWM, R_LPWM, R_MOTOR_DIR, pidStep(wR, velR, integR, dt));
+        float dutyL = pidStep(wL, velL, integL, dt);
+        float dutyR = pidStep(wR, velR, integR, dt);
+
+        // encoder-dead guard: pushed hard, nothing counted -> latch, stop
+        uint32_t dms = (uint32_t)(dt * 1000.0f + 0.5f);
+        deadMsL = (fabsf(dutyL) >= DEAD_DUTY && dLR == 0) ? deadMsL + dms : 0;
+        deadMsR = (fabsf(dutyR) >= DEAD_DUTY && dRR == 0) ? deadMsR + dms : 0;
+        if (deadMsL >= DEAD_MS) gFaultL = true;
+        if (deadMsR >= DEAD_MS) gFaultR = true;
+        zeroMs = (wL == 0.0f && wR == 0.0f) ? zeroMs + dms : 0;
+        if (zeroMs >= FAULT_CLEAR_MS) { gFaultL = false; gFaultR = false; }
+        if (gFaultL || gFaultR) {
+            dutyL = 0.0f; dutyR = 0.0f; integL = 0.0f; integR = 0.0f;
+        }
+        driveSide(L_RPWM, L_LPWM, L_MOTOR_DIR, dutyL);
+        driveSide(R_RPWM, R_LPWM, R_MOTOR_DIR, dutyR);
 
         // odometry pose (for the Pi5 relay / debug)
         float ds  = 0.5f * (distL + distR);
@@ -478,13 +527,17 @@ void setup() {
 
     // Encoders (PCNT hardware quadrature). Pull-ups OFF (push-pull @3V3).
     ESP32Encoder::useInternalWeakPullResistors = puType::none;
-    encLF.attachFullQuad(ENC_LF_A, ENC_LF_B);
     encLR.attachFullQuad(ENC_LR_A, ENC_LR_B);
-    encRF.attachFullQuad(ENC_RF_A, ENC_RF_B);
     encRR.attachFullQuad(ENC_RR_A, ENC_RR_B);
-    encLF.clearCount(); encLR.clearCount();
-    encRF.clearCount(); encRR.clearCount();
+    encLR.clearCount(); encRR.clearCount();
+#if FRONT_ENCODERS
+    encLF.attachFullQuad(ENC_LF_A, ENC_LF_B);
+    encRF.attachFullQuad(ENC_RF_A, ENC_RF_B);
+    encLF.clearCount(); encRF.clearCount();
     LOGLN("[ENC] 4x quadrature attached");
+#else
+    LOGLN("[ENC] 2x quadrature attached (rear only)");
+#endif
 
     // Real-time control task on core 1, priority above the Arduino loop so it
     // preempts any micro-ROS/WiFi stall and holds a solid 50 Hz.
@@ -573,7 +626,7 @@ void loop() {
             EXECUTE_EVERY_N_MS(1000, {
                 diagMsg.x = gLoopHz;
                 diagMsg.y = (double)(ESP.getFreeHeap() / 1024);
-                diagMsg.z = (double)agentState;
+                diagMsg.z = (double)agentState + (gFaultL ? 10.0 : 0.0) + (gFaultR ? 20.0 : 0.0);
                 rcl_publish(&diagPub, &diagMsg, NULL);
             });
         }

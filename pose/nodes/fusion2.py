@@ -38,8 +38,12 @@ from collections import deque
 
 import numpy as np
 
-# The Phase 1 wheel constants (description/build keeps them honest)
-METRES_PER_COUNT = math.pi * 0.085 / 1560.0
+# Wheel constants (description/build keeps them honest). 4830 counts per wheel turn
+# since 2026-12-05 (new motors; was 1560), the same as ENCODER_CPR in
+# firmware/rover_firmware_v2.ino. Only the rear wheels have encoders now: the
+# firmware repeats each rear count in its side's front slot, so the side averages
+# and the side-agreement slip check below still hold.
+METRES_PER_COUNT = math.pi * 0.085 / 4830.0
 WHEEL_BASE_ROT_M = 0.5216
 
 GATE = {'lidar': 16.3, 'vo': 16.3, 'wheels': 13.8}   # chi^2, 99.9% for 3 / 3 / 2 dof
