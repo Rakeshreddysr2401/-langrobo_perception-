@@ -38,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'nodes'))
 try:
     from fusion2 import METRES_PER_COUNT, WHEEL_BASE_ROT_M  # noqa: E402
 except Exception:  # noqa: BLE001 -- harness still runs off-rover
-    METRES_PER_COUNT, WHEEL_BASE_ROT_M = math.pi * 0.085 / 1560.0, 0.5216
+    METRES_PER_COUNT, WHEEL_BASE_ROT_M = math.pi * 0.085 / 4830.0, 0.5216   # recordings before 2026-12-05: 1560
 
 AGREE_M, AGREE_RAD = 0.01, math.radians(0.3)
 COLS = ('fused', 'vo', 'wheels+gyro', 'lidar', 'fused2', 'fused2_nolidar')

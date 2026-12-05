@@ -22,10 +22,10 @@ CORRECT, each by its own evidence, each checked against the prediction
   vo      cuVSLAM, as body velocity and turn rate over ~0.2 s windows, with
           noise that grows as landmarks fall. A heading jump (the 7.6 deg
           glitch of 2026-09-26) fails the gate and is dropped.
-  wheels  forward speed and "no sideways speed", from the four encoders, with
+  wheels  forward speed and "no sideways speed", from the wheel encoders, with
           noise that grows with the turn rate (scrub) and with slip evidence:
           front vs rear on a side, and the wheels' turn rate vs the gyro's.
-  still   all four encoders unchanged and nothing commanded for 0.3 s: the
+  still   all encoders unchanged and nothing commanded for 0.3 s: the
           rover is certainly still. Velocity is pinned to zero and the gyro's
           bias is re-measured. Only the wheels can know this when people walk
           past.

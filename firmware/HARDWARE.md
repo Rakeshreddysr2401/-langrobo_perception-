@@ -18,7 +18,46 @@ settled rather than duplicated.
 
 ---
 
-## 0. Current status (bench test 2026-08-07, wheels OFF rover)
+## Now: two rear encoders (rebuild 2026-12-05)
+
+The rover was taken apart and rebuilt on 2026-12-05 with new geared motors. **Only
+the two REAR motors have their encoders wired.** The front motors get just their two
+power wires (red → M+, white → M−); their encoder leads stay on the motor, unplugged
+and taped, in case they are needed later.
+
+Why two are enough: one BTS7960 drives both motors of a side, so the firmware can
+command only two things (left duty, right duty). One encoder per side measures
+everything that loop can act on. What is lost is only per-wheel diagnosis (spotting
+one dead front motor, or front/rear slip).
+
+| | Value | How it was found |
+|---|---|---|
+| Encoders used | **Left-Rear GPIO 36/39, Right-Rear GPIO 25/26** | `FRONT_ENCODERS 0` in the firmware; 34/35 and 32/33 are not attached |
+| Counts per wheel turn | **4830** (`ENCODER_CPR`) | one turn by hand, then motor-driven turns to 4830 stopped on the mark |
+| Encoder signs | `ENC_LR_DIR -1`, `ENC_RR_DIR +1` | forward command, both count up |
+| Motor signs | `L_MOTOR_DIR +1`, `R_MOTOR_DIR -1` (unchanged) | |
+| Speed at full duty | **0.83 m/s** (`MAX_WHEEL_VEL`) | wheels lifted, open loop: speed = 0.828 × duty, 17–59 % duty |
+| Left vs right | within ~2 % at the same duty | |
+| Floor check vs LiDAR | 30 cm forward/back: wheels +2…+4 % | |
+| Spin in place | wheels over-read ~60 % (skid) | fusion2 uses the effective track 0.5216 m |
+
+`/wheel_ticks` keeps its four slots: the front slots repeat the rear wheel of the
+same side (x = y, z = w), so fusion2's side averages and slip check work unchanged.
+The Jetson's `pose/nodes/fusion2.py` uses the same 4830, and so does the twin
+(kino_sim `config/rover.yaml`).
+
+Encoder-dead guard: a side pushed at ≥ 50 % duty for 1 s with zero counts latches a
+fault and stops both sides (`/rover_diag` z gets +10 left, +20 right); a zero command
+held 0.5 s clears it. A closed loop on a dead encoder would otherwise run to full
+power.
+
+**Sections 0–10 below are the 2026-08 build (four Rhino GB37 encoders, 1560 counts
+per turn).** Wiring, colours, 3V3 encoder power and common ground still apply;
+the motor specs, the GPIO map's "all four read" and the 1560 do not.
+
+---
+
+## 0. Status of the 2026-08 build (bench test 2026-08-07, wheels OFF rover)
 
 **VERIFIED GOOD — ready to standardize / mount to rover:**
 - ✅ ESP32 flashes and connects to the micro-ROS agent over WiFi (time sync OK).
@@ -171,8 +210,8 @@ floor, left/right offsets, the angle each points.
 - Right BTS7960 **M+** → Right-Front Red + Right-Rear Red
 - Right BTS7960 **M−** → Right-Front White + Right-Rear White
 
-Both motors on a side share one driver, so they always get the same drive; their
-two encoders are averaged in firmware (§6).
+Both motors on a side share one driver, so they always get the same drive. Since
+2026-12-05 only the rear encoder of each side is read (see "Now" at the top).
 
 ---
 
@@ -194,7 +233,7 @@ a **5 V→3.3 V divider on every Green/Yellow line** — `1 kΩ` series + `2 kΩ
 
 ---
 
-## 6. Encoder → GPIO map (all 4 read)
+## 6. Encoder → GPIO map (2026-08: all 4 read; since 2026-12-05 only the rear two)
 
 | Wheel | A (Green/C1) | B (Yellow/C2) | Notes |
 |---|---|---|---|
@@ -225,7 +264,8 @@ signals are meaningless.
 ## 8. Firmware — flashing & bring-up
 
 Firmware: `firmware/rover_firmware_v2.ino`. It is fully calibrated for this rover
-(85 mm wheels, 340 mm track, CPR 1560, max wheel vel 0.86 m/s).
+(85 mm wheels, 340 mm track, CPR 4830, max wheel vel 0.83 m/s since 2026-12-05;
+the 2026-08 build had CPR 1560, 0.86 m/s).
 
 Requires **ESP32 Arduino core 3.x** (LEDC is by-pin: `ledcAttach`/`ledcWrite`; the
 firmware already uses the 3.x API). QoS is **BEST_EFFORT** both ways (reliable stalls
@@ -237,7 +277,7 @@ over micro-ROS WiFi).
 3. Fill in `WIFI_PASS` locally (placeholder — never commit). OTA password is optional
    (`#define OTA_PASSWORD ...`); leave undefined for bench, SET before deployment.
 4. USB-flash. (After this, OTA works: `arduino-cli upload -p rover-esp32.local ...`.)
-5. Boot serial should read: `[PWM] attach OK` → `[ENC] 4x quadrature attached` →
+5. Boot serial should read: `[PWM] attach OK` → `[ENC] 2x quadrature attached (rear only)` →
    `[uROS] time sync OK` → `[uROS] CONNECTED`, then the 2 Hz `IN … | OUT …` heartbeat.
 
 ### Phase 1 — bench test, WHEELS OFF THE GROUND  ✅ DONE 2026-08-07
@@ -296,3 +336,5 @@ fusion2 on the Jetson owns `odom→base_link`.
   **Invalid for this hardware** — kept only for reference/rollback.
 - **v2** (this): BTS7960 + 4 encoders + per-side PID + `/wheel_odom`. Servos dropped
   (18/19 now motor PWM). Encoders on 3V3.
+- **v2, 2026-12-05**: rebuild with new motors, rear encoders only (`FRONT_ENCODERS 0`),
+  CPR 4830, MAX_WHEEL_VEL 0.83, encoder-dead guard.

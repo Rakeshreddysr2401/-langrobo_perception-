@@ -18,12 +18,16 @@ arduino-cli at `~/.local/bin`, esp32 core 3.3.12 trimmed to the classic ESP32,
 ESP32Encoder 5.0.0, micro_ros_arduino jazzy in `~/Arduino/libraries`):
 
 ```bash
-sudo systemctl stop langrobo-microros          # the agent holds the port
+touch ~/.microros_pause                        # run_microros.sh waits while this exists
+pkill -x MicroXRCEAgent                        # systemd restarts the script into the wait: port free
 mkdir -p /tmp/rover_firmware_v2 && scp rakhi-jetson.local:rover/firmware/rover_firmware_v2.ino /tmp/rover_firmware_v2/
 arduino-cli compile --fqbn esp32:esp32:esp32 /tmp/rover_firmware_v2
 arduino-cli upload  --fqbn esp32:esp32:esp32:UploadSpeed=921600 -p /dev/ttyUSB0 /tmp/rover_firmware_v2
-sudo systemctl start langrobo-microros
+rm ~/.microros_pause                           # the agent comes back on its own
 ```
+
+No sudo needed (the pause file, since 2026-12-05). The old way still works:
+`sudo systemctl stop langrobo-microros`, flash, `sudo systemctl start langrobo-microros`.
 
 The agent resets the ESP32 every time it starts (`run_microros.sh`): over serial
 the board does not recover on its own from an agent that went away mid-session.
@@ -118,7 +122,7 @@ Everything else is already correct and should not be touched:
 | `AGENT_PORT` | `8888` | matches `run_microros.sh` |
 | `WHEEL_DIAMETER_M` | `0.085f` | confirmed with a tape 2026-08-15 |
 | `WHEEL_BASE_M` | `0.34f` | confirmed with a tape 2026-08-15 |
-| `ENCODER_CPR` | `1560.0f` | 13 PPR × 4 (quad) × 30 gear |
+| `ENCODER_CPR` | `4830.0f` | counts per wheel turn, new motors, measured by hand 2026-12-05 (was 1560 = 13 PPR × 4 × 30) |
 
 **3. Board settings.** Tools →
 
