@@ -143,7 +143,7 @@ sonar:
   face_inset: {value: 0.0,   status: assumed, source: "faces flush with the nose of the frame (+ = set back) -- to measure", date: 2026-10-19}
   yaw_out:    {value: 0.0,   status: assumed, source: "both point straight ahead (+ = turned outward) -- to measure", date: 2026-10-19}
   pitch_up:   {value: 0.0,   status: assumed, source: "level (+ = tilted up) -- to measure", date: 2026-10-19}
-  left_is_s1: {value: true,  status: assumed, source: "S1 (TRIG GPIO5 / ECHO GPIO19) is the LEFT one, seen from behind -- to confirm", date: 2026-10-19}
+  left_is_s1: {value: false, status: measured, source: "owner in RViz: S1 (TRIG GPIO5 / ECHO GPIO19) is the RIGHT one, seen from behind; Pi scripts/run_sonar.sh sets SONAR_LEFT_IS_S1=0", date: 2026-12-06}
   fov:        {value: 0.52,  status: datasheet, source: "HC-SR04: ~15 deg half-angle, i.e. a ~30 deg cone; sensor_msgs/Range field_of_view is the FULL angle (0.26 until 2026-10-19 was the half by mistake)"}
   min_range:  {value: 0.02,  status: datasheet, source: "HC-SR04: 2 cm"}
   max_range:  {value: 4.0,   status: datasheet, source: "HC-SR04: 4 m (bench: a wall at 1.9 m read steadily)"}
