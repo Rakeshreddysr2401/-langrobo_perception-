@@ -217,14 +217,23 @@ def sweep_hits(pts, vx, wz, vel, pack, lag=LAG_S, known=None, model=None):
 # back out with a turn, backing straight out was safe at every step, and the shield sent nothing
 # (or a turn in place) for 15 s. Now the safe alternative NEAREST the asked command is sent
 # (shield_cost); the training envs (kino_sim rl/env.py, rl2/env.py) choose the same way.
-SHIELD_ALT = ((1.0, 1.0), (0.5, 1.0), (1.0, 0.5), (0.0, 1.0), (1.0, 0.0), (0.5, 0.0))
+# 2026-12-07: + (0.0, 0.5) half the turn on the spot, + (-0.5, 0.0) a creep straight the OTHER way (|v| <= 0.10,
+# inside VX_MIN..VX_MAX). Real robot 2026-12-06 (logs/rl_dumps 20261206-1138*, -1313*, -1331*, -1336*): 5 rounds
+# ended "the shield stopped it 20 times in a row" 0.7-2.6 cm from a thing; the policy asked the same
+# turn-and-drive each step, every shrunk copy of it was refused, and on the points it saw straight back
+# (asked forward) or straight forward (asked back) was safe at 20 of 20 stuck steps. They cost most, so
+# they are sent only where every old alternative is refused (where the old shield stopped).
+SHIELD_ALT = ((1.0, 1.0), (0.5, 1.0), (1.0, 0.5), (0.0, 1.0), (1.0, 0.0), (0.5, 0.0), (0.0, 0.5), (-0.5, 0.0))
 ALT_TIE = 1e-4                # cost per alternative's index: equal costs keep this order
+ALT_LAST = 6                  # alternatives from this index on are last resorts: +ALT_LAST_COST (old max 1.5)
+ALT_LAST_COST = 2.0
 
 
 def shield_cost(vx, wz):
     """How far each SHIELD_ALT is from the asked (vx, wz), in shares of each command's full range."""
     vs = VX_MAX if vx >= 0 else -VX_MIN
     return [abs(vx) * (1.0 - fv) / vs + abs(wz) * (1.0 - fw) / WZ_MAX + ALT_TIE * i
+            + (ALT_LAST_COST if i >= ALT_LAST else 0.0)
             for i, (fv, fw) in enumerate(SHIELD_ALT)]
 
 
