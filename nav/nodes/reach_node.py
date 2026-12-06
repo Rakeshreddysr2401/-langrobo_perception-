@@ -256,6 +256,13 @@ TIGHT_PLANS = 8
 # 3.8 m driven, then "no way from here"). Only within the LiDAR's sure range.
 NEED_W = 2 * SIDE + 2 * PASS_MARGIN
 WIDEST_MAX_M = 4.0
+# The widest way may not leave a box round the rover and the goal (widest.MARGIN_BOX, 1 m). When the
+# way round goes wider -- out of a room into the hall and back in at the next door -- the box cuts it
+# off and a goal that fits reads "too tight". Twin in2bhk_s1 2026-12-07 (v050): the bedroom-2 goal
+# behind the open door leaf, asked from bedroom 1 (2.7 m off), ended "too tight: 40 cm"; on the world's
+# true shapes from that side the 1 m box reads 5-10 cm, a 2.5 m box 45-75 cm. So a "too tight" is
+# checked again in this box before it is believed: a bigger box can only read wider (still one-sided).
+WIDEST_RETRY_BOX = 3.0
 # THE RIGHT TOOL FIRST (T5). nav2's planner keeps 4 cm a side (global
 # footprint_padding) on 2.5 cm cells: it plans through a gap only from ~51 cm
 # (46 + a cell of rounding each side), and below that it tries, swerves and
@@ -1601,9 +1608,15 @@ class Reach(GP.Pass):
         c, s = math.cos(self.pose[2]), math.sin(self.pose[2])
         dx, dy = g[0] - self.pose[0], g[1] - self.pose[1]
         tb = (c * dx + s * dy, -s * dx + c * dy)
-        w, info = WD.widest(np.vstack(self.scans[-3:]), tb)
+        pts = np.vstack(self.scans[-3:])
+        w, info = WD.widest(pts, tb)
+        if w is not None and w < NEED_W:              # too tight in the small box: look wider first
+            w2, info2 = WD.widest(pts, tb, margin=WIDEST_RETRY_BOX)
+            info = dict(info2, ms=info.get('ms', 0) + info2.get('ms', 0), small_box_cm=round(w * 100, 1))
+            w = None if w2 is None else max(w, w2)
         self.say(phase='widest', width_cm=None if w is None else round(w * 100, 1),
-                 need_cm=round(NEED_W * 100), ms=info.get('ms'))
+                 need_cm=round(NEED_W * 100), ms=info.get('ms'),
+                 **({'small_box_cm': info['small_box_cm']} if 'small_box_cm' in info else {}))
         return w
 
     def tight_target(self, g):

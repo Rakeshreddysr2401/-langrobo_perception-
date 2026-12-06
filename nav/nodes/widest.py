@@ -33,18 +33,20 @@ CAP = 0.40                  # m: clearance beyond this does not matter
 MARGIN_BOX = 1.0            # m of grid around the rover and the goal
 
 
-def widest(pts, goal, start=(0.0, 0.0)):
+def widest(pts, goal, start=(0.0, 0.0), margin=None):
     """pts: N x 2 points (any frame), goal / start (x, y) in it. Returns
     (width_m, info): width = 2 x the bottleneck clearance + 2 RES (the generous
     reading), or None if there is nothing in the way at all (CAP everywhere).
-    info: {'at': (x, y) of the bottleneck, 'cells': grid size, 'ms'}."""
+    info: {'cells': grid size, 'ms', 'margin'}. margin: m of grid around the start and the goal
+    (default MARGIN_BOX); the way may not leave this box, so a small box can only read NARROWER."""
     import time
     t0 = time.time()
     pts = np.asarray(pts, float).reshape(-1, 2)
-    x0 = min(start[0], goal[0]) - MARGIN_BOX
-    y0 = min(start[1], goal[1]) - MARGIN_BOX
-    x1 = max(start[0], goal[0]) + MARGIN_BOX
-    y1 = max(start[1], goal[1]) + MARGIN_BOX
+    m = MARGIN_BOX if margin is None else margin
+    x0 = min(start[0], goal[0]) - m
+    y0 = min(start[1], goal[1]) - m
+    x1 = max(start[0], goal[0]) + m
+    y1 = max(start[1], goal[1]) + m
     W, H = int(math.ceil((x1 - x0) / RES)), int(math.ceil((y1 - y0) / RES))
     inb = (pts[:, 0] >= x0) & (pts[:, 0] < x1) & (pts[:, 1] >= y0) & (pts[:, 1] < y1)
     occ = np.zeros((H, W), bool)
@@ -83,7 +85,7 @@ def widest(pts, goal, start=(0.0, 0.0)):
                     best[jj, ii] = v
                     heapq.heappush(pq, (-v, (jj, ii)))
     bott = float(best[g])
-    info = {'cells': W * H, 'ms': round((time.time() - t0) * 1000)}
+    info = {'cells': W * H, 'ms': round((time.time() - t0) * 1000), 'margin': m}
     if bott >= CAP - 1e-9:
         return None, info
     return 2 * bott + 2 * RES, info

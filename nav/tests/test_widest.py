@@ -69,6 +69,36 @@ def test_speed():
     assert dt < 2.0, dt
 
 
+def two_rooms_and_a_hall():
+    """Rooms A (x 0..2.5) and B (x 2.7..5.2), y 0..2.5, a wall between them; each opens with an 80 cm door
+    at its bottom (y 0) onto a 1.6 m hall below. The rover in A, the goal in B: the only way is out
+    through A's door, along the hall and in through B's (twin in2bhk_s1, 2026-12-07)."""
+    walls = [line(-0.05, 2.5, 5.25, 2.5), line(-0.05, -1.6, 5.25, -1.6), line(-0.05, -1.6, -0.05, 2.5),
+             line(5.25, -1.6, 5.25, 2.5), line(2.55, 0.0, 2.55, 2.5), line(2.65, 0.0, 2.65, 2.5)]
+    for a, b in ((-0.05, 0.85), (1.65, 3.45), (4.25, 5.25)):     # the y 0 wall, doors at x 0.85-1.65, 3.45-4.25
+        walls += [line(a, -0.025, b, -0.025), line(a, 0.025, b, 0.025)]
+    return np.vstack(walls) - (1.2, 1.2)                          # rover at A's middle = the origin
+
+
+def test_way_out_of_the_box_is_not_too_tight():
+    pts, goal = two_rooms_and_a_hall(), (4.0 - 1.2, 0.0)
+    small, _ = WD.widest(pts, goal)
+    print(f'  rooms + hall: 1 m box {small * 100:.0f} cm (the hall is outside it)')
+    assert small < NEED, small                                     # the trap reach_node now checks again
+    wide, info = WD.widest(pts, goal, margin=3.0)
+    print(f'  rooms + hall: 3 m box {"open" if wide is None else f"{wide * 100:.0f} cm"} in {info["ms"]} ms')
+    assert wide is None or wide >= NEED, wide
+
+
+def test_bigger_box_never_reads_narrower():
+    for gap in (0.36, 0.44, 0.49):
+        a, _ = WD.widest(room_with_gap(gap), (2.2, 0.0))
+        b, _ = WD.widest(room_with_gap(gap), (2.2, 0.0), margin=3.0)
+        assert b >= a - 1e-9, (gap, a, b)
+    b, _ = WD.widest(room_with_gap(0.36), (2.2, 0.0), margin=3.0)
+    assert b < NEED, b                                             # still one-sided: 36 cm stays too tight
+
+
 if __name__ == '__main__':
     fails = 0
     for name, fn in list(globals().items()):
