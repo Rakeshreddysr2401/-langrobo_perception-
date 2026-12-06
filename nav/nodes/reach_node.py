@@ -123,6 +123,14 @@ TIGHT_DUMP_DIR = Path(os.environ.get('ROVER_STATE_DIR', '/logs')) / 'tight_dumps
 TIGHT_SETUP_M = 0.10   # m: a tight-route drive this short only sets up the next move (run together)
 LEG_STEP = 0.4
 MAX_LEGS = 12
+# A leg that reached its waypoint but left the house ROUTE longer than before did not fail: the map
+# learned that the old way is shut (a wall the LiDAR had not seen yet -- house_route lets the route
+# cross unseen space). Twin in2bhk_s1 2026-12-07 (v050): a fresh map, the bedroom-2 goal; the route
+# cut through the unseen wall from bedroom 1, a leg drove in there (straight line 3.41 -> 4.88 m) and
+# "leg made no progress" ended the legs twice, then the goal. Now a route that grew by more than
+# REROUTE_M is a re-route: the legs go on along the new one, at most MAX_REROUTES times per call.
+REROUTE_M = 0.3
+MAX_REROUTES = 2
 MARGIN = 0.01          # = goal_exec MARGIN and nav2 footprint_padding (1 cm hard since 2026-09-27 evening, NAV_PLAN.md N1; 0.02, 0.03 before)
 # A PASS keeps 2 cm a side, not MARGIN: goal_exec refuses a pass request under
 # 0.02 m (its blind-ish creep past an edge at 5 cm/s), and reach sent MARGIN
@@ -1315,6 +1323,7 @@ class Reach(GP.Pass):
 
     def legs_toward(self, g, attempt):
         """Drive legs until g is within LEG_MAX. (True, '') or (False, why)."""
+        reroutes = 0
         for k in range(MAX_LEGS):
             d0 = self.dist(g)
             route, L = self.house_route(g)
@@ -1333,6 +1342,11 @@ class Reach(GP.Pass):
             route2, L2 = self.house_route(g)
             gained = (far - L2) if route is not None and route2 is not None else d0 - self.dist(g)
             if gained < 0.3:
+                if (route is not None and route2 is not None and L2 > far + REROUTE_M
+                        and reroutes < MAX_REROUTES):
+                    reroutes += 1                   # the map shut the old way: go on along the new route
+                    self.say(attempt=attempt, phase='reroute', was_m=round(far, 2), now_m=round(L2, 2))
+                    continue
                 return False, f'leg made no progress ({r}: {why})'
         return self.dist(g) <= LEG_MAX, f'still {self.dist(g):.1f} m away after {MAX_LEGS} legs'
 

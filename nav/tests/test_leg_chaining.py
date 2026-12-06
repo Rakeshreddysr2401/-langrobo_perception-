@@ -64,6 +64,55 @@ def test_every_other_driver_ends_a_running_nav2_goal_first():
         rclpy.shutdown()
 
 
+def legs_with_routes(lengths, dists):
+    """A Reach whose house route has these lengths, one per call (before each leg, after each leg),
+    and whose straight-line distance runs through dists; every leg 'reaches' its waypoint."""
+    r = object.__new__(RN.Reach)
+    r.stop_req = False
+    said, Ls, ds = [], iter(lengths), iter(dists)
+    cur = {'d': None}
+    def route(g):
+        return ([(0.0, 0.0)], next(Ls))
+    def dist(g):
+        if cur['d'] is None:
+            cur['d'] = next(ds)
+        return cur['d']
+    def run_nav2(leg, done_within=None):
+        cur['d'] = None
+        return 'reached', 'waypoint within 35 cm (still driving)'
+    r.house_route, r.dist, r.run_nav2 = route, dist, run_nav2
+    r.leg_point = lambda g: (1.0, 0.0, 0.0)
+    r.pose = (0.0, 0.0, 0.0)
+    r.say = lambda **d: said.append(d)
+    return r, said
+
+
+def test_a_route_the_map_shut_is_a_reroute_not_no_progress():
+    # 6.0 m by a shortcut through unseen space; the leg finds the wall: 7.5 m the long way; then real gains
+    lengths = [6.0, 7.5, 7.5, 5.2, 5.2, 3.0, 3.0]
+    r, said = legs_with_routes(lengths, [5.0, 5.5, 5.5, 4.0, 4.0, 2.5, 2.5])
+    ok, why = r.legs_toward((5.0, 0.0), 1)
+    assert ok, why
+    assert [d['phase'] for d in said if d.get('phase') == 'reroute'] == ['reroute'], said
+
+
+def test_stuck_is_still_no_progress():
+    r, said = legs_with_routes([6.0, 5.9], [5.0, 4.95])
+    ok, why = r.legs_toward((5.0, 0.0), 1)
+    assert not ok and 'no progress' in why, why
+    assert not [d for d in said if d.get('phase') == 'reroute']
+
+
+def test_reroutes_are_capped():
+    r, said = legs_with_routes([6.0, 7.0, 7.0, 8.0, 8.0, 9.0], [5.0] * 6)
+    ok, why = r.legs_toward((5.0, 0.0), 1)
+    assert not ok and 'no progress' in why, why
+    assert len([d for d in said if d.get('phase') == 'reroute']) == RN.MAX_REROUTES
+
+
 if __name__ == '__main__':
-    test_every_other_driver_ends_a_running_nav2_goal_first()
-    print('ok   test_every_other_driver_ends_a_running_nav2_goal_first\nALL PASS')
+    for name, fn in list(globals().items()):
+        if name.startswith('test_') and callable(fn):
+            fn()
+            print(f'ok   {name}')
+    print('ALL PASS')
