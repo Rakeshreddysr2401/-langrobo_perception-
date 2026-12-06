@@ -114,7 +114,7 @@ Visualization Manager:
       Reliability Policy: Best Effort
       Value: /nav2_sonar/right
     Value: true
-  - Alpha: 1
+  - Alpha: 0.35
     Class: rviz_default_plugins/Map
     Color Scheme: map
     Draw Behind: true
@@ -338,7 +338,7 @@ Visualization Manager:
       Value: /rover_view/blockers_room
     Value: false
   - Class: rviz_default_plugins/MarkerArray
-    Enabled: true
+    Enabled: false
     Name: Target the brain picked
     Namespaces: {}
     Topic:
@@ -347,7 +347,7 @@ Visualization Manager:
       History Policy: Keep Last
       Reliability Policy: Reliable
       Value: /rover_view/target
-    Value: true
+    Value: false
   - Class: rviz_default_plugins/Image
     Enabled: true
     Max Value: 1
@@ -448,8 +448,8 @@ Visualization Manager:
       Invert Z Axis: false
       Name: Top down
       Near Clip Distance: 0.01
-      Scale: 90
-      Target Frame: <Fixed Frame>
+      Scale: 140
+      Target Frame: base_link
       Value: TopDownOrtho (rviz_default_plugins)
       X: 0
       Y: 0
