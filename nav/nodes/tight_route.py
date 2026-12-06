@@ -96,6 +96,7 @@ def _turn_ok(ge, p, a):
 
 
 _SWEEPS = {}
+_TURN_BATCH = 8               # angles (3 deg each) per step of the turn check
 
 
 def _sweep(P, k, upto):
@@ -125,12 +126,25 @@ def _max_turn(ge, p, k, upto):
     if not len(p):
         return upto
     ang, Rs, ts = _sweep(P, k, upto)
-    q = np.einsum('anj,aji->ani', p[None, :, :] - ts[:, None, :], Rs)       # (p - t) @ R, per angle
-    hit = ((q[..., 0] < FRONT + m) & (q[..., 0] > -REAR - m) & (np.abs(q[..., 1]) < SIDE + m)).any(1)
-    if not hit.any():
-        return upto
-    first = int(np.argmax(hit))
-    return float(ang[first - 1]) if first > 0 else 0.0
+    # (p - t) @ R per angle, written out (R = [[c, -s], [s, c]]): qx = dx c + dy s,
+    # qy = -dx s + dy c. In batches of angles from the start, stopping at the first
+    # batch with a hit: in a tight spot the first few degrees decide, so most of the
+    # sweep never needs computing. Same answer as the whole sweep at once.
+    c, s = Rs[:, 0, 0], Rs[:, 1, 0]
+    px, py = p[:, 0], p[:, 1]
+    fx, rx, sy = FRONT + m, -REAR - m, SIDE + m
+    for a0 in range(0, len(ang), _TURN_BATCH):
+        a1 = min(a0 + _TURN_BATCH, len(ang))
+        dx = px[None, :] - ts[a0:a1, 0, None]
+        dy = py[None, :] - ts[a0:a1, 1, None]
+        cc, ss = c[a0:a1, None], s[a0:a1, None]
+        qx = dx * cc + dy * ss
+        qy = dy * cc - dx * ss
+        hit = ((qx < fx) & (qx > rx) & (np.abs(qy) < sy)).any(1)
+        if hit.any():
+            first = a0 + int(np.argmax(hit))
+            return float(ang[first - 1]) if first > 0 else 0.0
+    return upto
 
 
 GUIDE_RES = 0.02              # m per cell of the walking-distance guide
@@ -247,6 +261,23 @@ def plan(pts, target, ge, budget_s=BUDGET_S):
     pts = np.unique(np.round(pts / 0.005), axis=0) * 0.005
     tx, ty = float(target[0]), float(target[1])
     start = (0.0, 0.0, 0.0)
+    # Sorted by x once, so each pose transforms only the x-slice that can land in
+    # its CROP box (a point outside +-CROP*sqrt2 in x cannot): the same points as
+    # _local(pts, st), in a different order, which nothing here depends on.
+    order = np.argsort(pts[:, 0], kind='stable')
+    pts_sorted, xs = pts[order], pts[order, 0]
+    # Every decision below looks no further than NEED from the pose: the longest
+    # drive's lane (body end + drive + margin, half-width + margin) and the widest
+    # turn sweep (turn_r, set below). A point beyond cannot change a drive or a turn,
+    # so only the points within NEED are turned into the pose's frame.
+    need = max(math.hypot(max(FRONT + max(DRIVES), REAR + BACK_MAX) + PLAN_MARGIN, SIDE + PLAN_MARGIN), 0.0) + 0.01
+
+    def local(st):
+        lo, hi = np.searchsorted(xs, (st[0] - need, st[0] + need))
+        q = pts_sorted[lo:hi] - (st[0], st[1])
+        q = q[q[:, 0] * q[:, 0] + q[:, 1] * q[:, 1] < need * need]
+        c, s = math.cos(st[2]), math.sin(st[2])
+        return np.stack([c * q[:, 0] + s * q[:, 1], -s * q[:, 0] + c * q[:, 1]], 1)
     # A start goal_exec already calls touching (within its 1 cm) is reported,
     # not planned from: reach's escape steps off first.
     if _inside_now(_local(pts, start)).any():
@@ -263,6 +294,14 @@ def plan(pts, target, ge, budget_s=BUDGET_S):
     def key(st):
         return (round(st[0] / KEY_XY), round(st[1] / KEY_XY), round(wrap(st[2]) / KEY_TH))
 
+    # _max_turn keeps the points within reach_r + |P| of the pivot P; every one of
+    # them is within reach_r + 2|P| of the pose, so this pre-filter drops none of them
+    m_max = PLAN_MARGIN + ge.UNLEARNED_EXTRA
+    turn_r = (math.hypot(max(FRONT, REAR) + m_max, SIDE + m_max) + 0.005
+              + 2 * max(float(np.hypot(*ge.P[1])), float(np.hypot(*ge.P[-1]))) + 1e-6)
+    need = max(need, turn_r + 0.01)
+    # the slide each turn makes, in the pose's own frame: (I - R(a)) P, the same every pose
+    slide = {a: (np.eye(2) - R(a)) @ ge.P[1 if a > 0 else -1] for a in TURNS}
     pq = [(h(start), 0.0, 0, start, None)]
     parent = {}
     seen = set()
@@ -288,24 +327,34 @@ def plan(pts, target, ge, budget_s=BUDGET_S):
             steps.reverse()
             return merge(steps), {'ms': round((time.time() - t0) * 1000), 'expanded': n, 'guide_ms': guide_ms,
                                   'end': [round(st[0], 3), round(st[1], 3), round(math.degrees(st[2]), 1)]}
-        p = _local(pts, st)
+        p = local(st)
         c, s = math.cos(st[2]), math.sin(st[2])
+        # _drive_ok(d) for every d at once: a drive of d is clear exactly when the
+        # nearest point in the body's lane (|y| < SIDE + PLAN_MARGIN) lies at least
+        # d + PLAN_MARGIN beyond that end of the outline
+        lane = p[np.abs(p[:, 1]) < SIDE + PLAN_MARGIN, 0] if len(p) else p[:0, 0]
+        ahead = lane[lane > FRONT]
+        behind = -lane[lane < -REAR]
+        room_f = float(ahead.min()) - FRONT if ahead.size else math.inf
+        room_b = float(behind.min()) - REAR if behind.size else math.inf
         for d in DRIVES:
             if d < -BACK_MAX:
                 continue
             nst = (st[0] + d * c, st[1] + d * s, st[2])
             if math.hypot(nst[0], nst[1]) > SEARCH_R or key(nst) in seen:
                 continue
-            if _drive_ok(ge, p, d):
+            if (room_f if d >= 0 else room_b) >= abs(d) + PLAN_MARGIN:
                 hn = h(nst)
                 if hn == math.inf:
                     continue
                 g = cost + (abs(d) if d > 0 else REVERSE_X * abs(d))
                 tie += 1
                 heapq.heappush(pq, (g + H_WEIGHT * hn, g, tie, nst, (k, ('drive', d))))
-        free = {k_: _max_turn(ge, p, k_, max(abs(a) for a in TURNS)) for k_ in (1, -1)}
+        pn = p[np.hypot(p[:, 0], p[:, 1]) < turn_r] if len(p) else p
+        free = {k_: _max_turn(ge, pn, k_, max(abs(a) for a in TURNS)) for k_ in (1, -1)}
         for a in TURNS:
-            sl = R(st[2]) @ ((np.eye(2) - R(a)) @ ge.P[1 if a > 0 else -1])
+            v = slide[a]
+            sl = (c * v[0] - s * v[1], s * v[0] + c * v[1])
             nst = (st[0] + sl[0], st[1] + sl[1], wrap(st[2] + a))
             if key(nst) in seen:
                 continue
