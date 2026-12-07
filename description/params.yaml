@@ -77,8 +77,12 @@ camera:
   # ahead, LiDAR 0 there. Three --floor runs: pitch +3.07/+3.07/+2.93 deg, roll
   # -0.11/-0.16/-0.15 deg, height 0.173-0.174 m, 84% on the plane, 3.0-3.2 mm rms.
   # 2.5 deg of unknown nose-down puts the floor ~4.5 cm high at 1 m, 7 cm at 1.6 m.
-  pitch:       {value: 0.0528,  status: calibrated, source: "floor plane from depth, ./rover camera --floor (3 runs)", date: 2026-10-03}
-  roll:        {value: -0.0025, status: calibrated, source: "floor plane from depth, ./rover camera --floor (3 runs)", date: 2026-10-03}
+  # 2026-12-07: moved again (rebuild 2026-12-05). Real goal refused "no path" on bare
+  # marble: a thin diagonal line of camera cells 30-70 cm ahead, LiDAR 0 there; the depth
+  # floor in base_link fell ~3.4 cm per metre ahead. Three --floor runs (one spot): pitch
+  # -0.92/-0.93/-0.93 deg, roll +1.16/+1.13/+1.13 deg, height 0.170 m, 66% on the plane, 3.0 mm rms.
+  pitch:       {value: -0.0162, status: calibrated, source: "floor plane from depth, ./rover camera --floor (3 runs)", date: 2026-12-07}
+  roll:        {value: 0.0199,  status: calibrated, source: "floor plane from depth, ./rover camera --floor (3 runs)", date: 2026-12-07}
   # Yaw against the LiDAR (./rover camera --lidar): depth at 20-30 cm fitted
   # to the scan from 6 hand-placed poses facing corners. Per pose: +1.59,
   # -0.29, +0.71, +1.13, +0.98, +0.94 deg; median +0.96. The three with saved
