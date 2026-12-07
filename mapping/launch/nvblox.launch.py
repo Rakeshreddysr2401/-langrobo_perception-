@@ -136,7 +136,19 @@ def generate_launch_description():
                 # An earlier version of this file raised the limit to 5 m to
                 # reach far walls. It reached them with data too noisy to use.
                 # Solid walls at 3 m beat scattered walls at 5 m: drive closer.
-                'static_mapper.projective_integrator_max_integration_distance_m': 3.0,
+                #
+                # 2.0 from 3.0, 2026-12-07: nvblox never forgets, and a wall seen
+                # once at 2-3 m keeps that 2-4 cm range error as a permanent band of
+                # cells IN FRONT of it, plus blobs where the far view was grazing.
+                # Twin in2bhk_s1 bag, rebuilt offline (kino_sim tools/grid_truth.py,
+                # build/v054): cells 12-40 cm off anything real on reachable floor
+                # 547 -> 55, beyond 40 cm 30 -> 0, 4-12 cm 950 -> 427. The price:
+                # things seen only from beyond 2 m are not drawn until the rover
+                # comes within 2 m (66 % of the outline at the same moment); at
+                # 2 m it still has ~6 s at full speed to plan round them. 2.5 m
+                # took away only a third. Real 2026-11-10 tight bag: no change
+                # either way (everything there was near).
+                'static_mapper.projective_integrator_max_integration_distance_m': 2.0,
                 'static_mapper.projective_integrator_truncation_distance_vox': 4.0,
 
                 # DO NOT LET THE MAP FORGET.
