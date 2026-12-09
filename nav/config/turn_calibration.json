@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-09",
+  "source": "./rover response pivot, real robot, marble floor, kino_0.5.0 + original firmware; logs/calib/response_20261209-044011.json (0.6-1.5) and response_20261209-044130.json (0.15-0.45, PIVOT_WZ)",
+  "note": "turning in place: actual = 0.60 x command from 0.15 to 1.5 rad/s, both directions equal, centre slides 0.2-2 cm, no deadband (the 12-05 rear encoders hold the wheel speeds). The 2026-08-23 DEFAULT_SPIN (1.0 -> 0.21) made nav2 turns ~2.4x too fast: swings of +-40 deg near goals.",
+  "spin": [[0.15, 0.085], [0.25, 0.148], [0.35, 0.212], [0.45, 0.273],
+           [0.6, 0.358], [0.8, 0.478], [1.0, 0.597], [1.2, 0.713], [1.5, 0.883]]
+}

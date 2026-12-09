@@ -105,7 +105,8 @@ def main():
     # part run after it; run arcs and creep on a rested drive, or alone.
     if 'pivot' in parts:
       print('  PIVOT in place (2 s each)         actual rad/s   ratio   centre slid')
-    for wz in ((0.6, 0.8, 1.0, 1.2, 1.5) if 'pivot' in parts else ()):
+    # PIVOT_WZ=0.15,0.3,0.45 runs only those (the slow end, where the deadband is)
+    for wz in (tuple(float(x) for x in os.environ.get('PIVOT_WZ', '0.6,0.8,1.0,1.2,1.5').split(',')) if 'pivot' in parts else ()):
         for sgn in (1, -1):
             if n.nearest() < 0.36:
                 print('  ✗ something inside 0.36 m: stopping the test'); n.stop(); return 1
