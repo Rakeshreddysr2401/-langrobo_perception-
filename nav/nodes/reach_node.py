@@ -177,6 +177,14 @@ PROGRESS_S, PROGRESS_M, PROGRESS_RESET_M = 30.0, 0.10, 0.5
 # within ~10 cm, not ~1 cm. Short goals (<= EXACT_RANGE), which go to
 # goal_exec from the start, keep its 1 cm docking.
 FINISH_NEAR = 0.10
+# An arrow pointing BACK along the travel: nav2 drives to the spot facing the way it travels, and the
+# finish turns on the spot to the arrow (goal_exec turn, or its docking finish beyond FINISH_NEAR).
+# Real robot 2026-12-09 goal 3: the arrow 145 deg off the travel; the Smac lattice planned past the
+# goal and REVERSED into it (26 of 71 poses backwards, 1.86 m for a 1.13 m line; with the arrow along
+# the travel 0 backwards, 1.45 m) and MPPI (PreferForward) dithered 20 s on the reversing part
+# (171 deg of turning, no nearer), then RL took it. Pivots are clean since the 12-05 rebuild
+# (0.60 x command, ~1 cm slide, 2026-12-09), so the turn at the spot is the cheap part.
+ARROW_BACK_DEG = 90
 # The way back (trail.py): seconds facing down the trail before driving it, so
 # the camera can clear stale marks it sees past (nvblox clears a cell only by
 # seeing beyond it, 0.4-3 m out); and at most this many per goal.
@@ -552,6 +560,18 @@ class Reach(GP.Pass):
             if c.service_is_ready():
                 c.call_async(ClearEntireCostmap.Request())
         self.spin_for(0.5)
+
+    def nav2_goal(self, g):
+        """nav2's goal for g: g, or -- when g's arrow points more than ARROW_BACK_DEG away from the
+        travel (the bearing from here) -- g's spot facing the travel; the finish turns to g's arrow."""
+        if self.pose is None or self.dist(g) <= FINISH_NEAR:
+            return g
+        b = math.atan2(g[1] - self.pose[1], g[0] - self.pose[0])
+        off = math.degrees(abs(wrap(g[2] - b)))
+        if off <= ARROW_BACK_DEG:
+            return g
+        self.say(phase='arrow_back', off_deg=round(off), nav2_heading_deg=round(math.degrees(b)))
+        return (g[0], g[1], b)
 
     def run_nav2(self, g, timeout=NAV_TIMEOUT, done_within=None):
         if not self.nav.wait_for_server(timeout_sec=3):
@@ -1920,7 +1940,7 @@ class Reach(GP.Pass):
                              plan_m=None if plan_m is None else round(plan_m, 2), nav2=nav2_takes_it(plan_m, d))
                 if nav2_takes_it(plan_m, d):
                     self.say(attempt=attempt, phase='nav2', dist_m=round(d, 2))
-                    r, why = self.run_nav2(g)
+                    r, why = self.run_nav2(self.nav2_goal(g))
                 else:
                     tight_led = True
                     r, why = 'failed', f'no path: the widest way is under nav2\'s {NAV2_W * 100:.0f} cm -- tight route first'
@@ -1932,7 +1952,7 @@ class Reach(GP.Pass):
                 r, why = 'failed', 'no path: planner found none (asked before driving)'
             elif d > EXACT_RANGE or go_nav2:
                 self.say(attempt=attempt, phase='nav2', dist_m=round(d, 2))
-                r, why = self.run_nav2(g)
+                r, why = self.run_nav2(self.nav2_goal(g))
                 if r == 'reached':
                     self.say(attempt=attempt, phase='finish', dist_m=round(self.dist(g), 3))
                     # Within FINISH_NEAR a full docking finish does more harm
