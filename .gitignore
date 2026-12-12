@@ -77,3 +77,14 @@ camera/ws/
 # memory, not source; and recorded test tours
 logs/frames/
 logs/tour_*/
+
+# Real-test output (2026-12-07/09 and later): raw bags, numpy/image grabs and
+# JSON dumps from one session. Findings live in the session notes; force-add
+# a file with `git add -f` if one ever needs keeping in git.
+logs/bag_*/
+logs/*.npz
+logs/*.npy
+logs/*.jpg
+logs/*.json
+# One-off analysis scripts written during a session (not ./rover tools).
+logs/scratch_*/
