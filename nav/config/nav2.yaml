@@ -1080,10 +1080,10 @@ collision_monitor:
       topic: /sonar/left
       obstacles_angle: 0.0349          # a point every 2 deg across the cone
       source_timeout: 0.0
-      enabled: true
+      enabled: false                   # ignored since 2026-12-22, see nav/nodes/sonar_feed.py SONAR_USE
     sonar_right:
       type: range
       topic: /sonar/right
       obstacles_angle: 0.0349
       source_timeout: 0.0
-      enabled: true
+      enabled: false                   # ignored since 2026-12-22, see nav/nodes/sonar_feed.py SONAR_USE

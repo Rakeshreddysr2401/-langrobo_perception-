@@ -29,6 +29,12 @@ AGREE_WINDOW_S = 0.5           # the readings an echo must agree over (AGREE_N o
 # SONAR_CLEAR=off: never overrule a camera speck (sonar_witness.vouched_specks)
 CLEAR = os.environ.get('SONAR_CLEAR', 'on') != 'off'
 TOPICS = ('/sonar/left', '/sonar/right')
+# SONAR_USE=on: let the sonars count again. OFF since 2026-12-22 (owner): parked, the right one read
+# 0.11-0.50 m (median 0.19) with the LiDAR clear to 0.84 m there, the left heard 4 echoes in 180, and
+# goal_exec refused three moves for "an obstacle 16-18 cm ahead" at three different spots. Off = no
+# echo becomes an obstacle and no camera speck is vouched away. nav2.yaml's collision monitor has
+# its own switch (sonar_left / sonar_right `enabled`): change both together.
+USE = os.environ.get('SONAR_USE', 'off') == 'on'
 
 
 def _yaw(q):
@@ -44,7 +50,7 @@ class SonarFeed:
         self.warned = set()
         self.used = 0                  # how many points the last call added (for status lines)
         self.cleared = 0               # how many camera points the last vouch overruled
-        for t in TOPICS:
+        for t in TOPICS if USE else ():
             node.create_subscription(Range, t, self._range, 10)
 
     def _range(self, m):
