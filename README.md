@@ -33,7 +33,7 @@ brain → LangGraph Studio → Pi 5 voice + Bluetooth speaker → RViz on the la
 - It **restarts the container** — for a cold power-on, not a stack that is already up.
   One layer failed? Fix it and continue by hand from that layer (STARTUP.md §2), don't re-run `up`.
 - At the end it prints the **Studio** link. It needs two steps: on the laptop
-  `ssh -N -L 2024:localhost:2024 rakhi24@192.168.1.16`, then open
+  `ssh -N -L 2024:localhost:2024 rakhi24@192.168.1.5`, then open
   <https://smith.langchain.com/studio/?baseUrl=http://127.0.0.1:2024>.
 - Talk to it: "**Kino**, what time is it?" — since 2026-10-12 every sentence reaches
   the brain (no wake word yet); the name makes it certain the sentence is for it.

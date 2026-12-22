@@ -48,7 +48,7 @@ The diagram is the pose path. Not drawn: the **Mac mini** (llama.cpp LLM + VLM, 
    └───────────────┬─────────────────────────────────────────────┘
                    │  DDS over Ethernet
    ┌───────────────▼─────────────────────────────────────────────┐
-   │  Jetson Orin Nano             192.168.1.15                  │
+   │  Jetson Orin Nano             192.168.1.2                  │
    │  everything in orin-nav:2.0                                 │
    │    vo_isaac     stereo IR → cuVSLAM → /vo/odom              │
    │    gyro_node    IMU → base_link → /gyro/base                │
@@ -61,7 +61,7 @@ The diagram is the pose path. Not drawn: the **Mac mini** (llama.cpp LLM + VLM, 
    └───────────────▲─────────────────────────────────────────────┘
                    │  DDS over WiFi
    ┌───────────────┴─────────────────────────────────────────────┐
-   │  Pi 5                         192.168.1.16                  │
+   │  Pi 5                         192.168.1.5                  │
    │    micro-ROS agent   ESP32 ↔ ROS, UDP :8888                 │
    │    teleop web        hold-to-move → /cmd_vel, :8091         │
    │    LangGraph brain   voice · Telegram → /reach, /goal_exec  │

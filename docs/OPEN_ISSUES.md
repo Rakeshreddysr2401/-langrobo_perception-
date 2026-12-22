@@ -1,4 +1,23 @@
-# Open issues — where things stand (newest first; last updated 2026-11-21)
+# Open issues — where things stand (newest first; last updated 2026-12-22)
+
+## 2026-12-22 — camera depth dies on USB; sonars ignored; addresses moved
+
+- **OPEN: D555 depth stops while the infrared and colour streams go on.** Twice in one evening: 21:25:40 (likely set off
+  by `./rover camera --floor` on the running stack) and 22:14:43 (cause unknown; ~1 frame/s before that).
+  Signs: `./rover health` says camera + map down, camera.log fills with `control_transfer returned error`, the kernel
+  logs `USBDEVFS_CLEAR_HALT` every second. The first time, `./rover up` twice and a USB de/re-authorize did not help;
+  unplugging the camera's USB cable and plugging it in did. Suspects: cable or port.
+  **Until depth is back do not drive:** nav still accepts goals on the LiDAR alone and cannot see low things.
+- **OPEN: nav takes goals with no camera depth.** Decide: refuse, or warn (brain and teleop page).
+- **OPEN: a goal at 22:27 failed after 3 tries** ("no 10 cm nearer in 30 s"), and one at 22:36 needed 5 tries and
+  150 s. Both without depth; cause not found.
+- **OPEN: `/health` said `moving: true` for a parked rover** (22:39; odometry still for 6 s).
+- **Sonars ignored** (b2906e5, branch `kino_0.6.0_agents`): the right one reads ~0.17 m everywhere. Off in
+  `nav/nodes/sonar_feed.py` (`SONAR_USE`, default off) and `nav/config/nav2.yaml` (sonar_left / sonar_right
+  `enabled: false`): change BOTH to bring them back. Owner: check the right sonar's plug and wiring.
+- **Addresses moved** (DHCP): Jetson 192.168.1.2, Pi 5 192.168.1.5. The scripts now reach the Pi 5 on the cable,
+  10.0.0.2 (9e3bd60), which does not move.
+- **Doors:** 41-50 cm gaps are at the limit: the rover needs 42 cm, nav2 alone about 51-56 cm.
 
 ## 2026-11-21 — frame memory live; left-back motor fault; what the parked tests showed
 

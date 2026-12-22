@@ -80,7 +80,7 @@ look at when something is odd.
 
 ## 2. Driving it
 
-Teleop lives on the Pi 5: **`http://192.168.1.16:8091`** from a phone on the same
+Teleop lives on the Pi 5: **`http://192.168.1.5:8091`** from a phone on the same
 WiFi.
 
 **It defaults to AUTO and the buttons do nothing until you flip it to MANUAL.**
@@ -125,7 +125,7 @@ docker exec -it rover bash -lc 'source /opt/ros/lyrical/setup.bash; export ROS_D
 | what | command | procedure |
 |---|---|---|
 | **how much is mapped** | `python3 -u /opt/rover/mapping/tools/map_stats.py` (in the container) | nothing — it just reads |
-| **camera tilt and height, off the floor** | `./rover camera --floor` | nothing: rover still on open floor |
+| **camera tilt and height, off the floor** | `./rover camera --floor` | nothing: rover still on open floor. **Not while the stack is running**: it likely stopped the depth stream on 2026-12-22 |
 | **camera vs LiDAR (one camera yaw everywhere)** | `./rover camera --lidar` ×5, then `--solve` | place it by hand facing a corner each time |
 | **gyro scale, turns, straights** | `./rover record pivot360` / `straight`, then `./rover grade` | clear ~0.7 m; charged pack |
 | **LiDAR mount angle** | `./rover lidar --calibrate` | nothing — it drives three 0.20 m out-and-back pairs itself |
@@ -160,6 +160,7 @@ docker exec -it rover bash -lc 'source /opt/ros/lyrical/setup.bash; export ROS_D
 | symptom | what is true | fix |
 |---|---|---|
 | `No RealSense devices` **and** `ethtool` says `Link detected: no` | no electrical link — cable or PoE injector | reseat the cable; nothing on the camera can help |
+| USB camera: infrared at 30 Hz but depth 0 Hz, `control_transfer returned error` / `USBDEVFS_CLEAR_HALT` repeating | the camera's USB side is stuck (2026-12-22) | unplug its USB cable at the Jetson 10 s, replug firmly, then `./rover up`; restarting software alone did not help |
 | `dds-device.cpp:46 device is offline`, driver alive, 0 publishers | link fine, on-camera DDS server dead | unplug 5 s, replug |
 | streams at 30 Hz but `ros2 param set` times out | **half-alive**: image traffic works, option traffic does not | power-cycle, then **wait 30 s** before re-attaching |
 
@@ -339,7 +340,7 @@ ros2 topic info /odom        # Subscription count should be >= 1
 Restart it **without a password** — it runs as your user with `Restart=always`:
 
 ```bash
-ssh 192.168.1.16 'pkill -f teleop_web.py'
+ssh 192.168.1.5 'pkill -f teleop_web.py'
 ```
 
 ### Everything looks alive but nodes cannot see each other
@@ -454,7 +455,7 @@ Nothing on the Pi 5 starts it at boot — `agent_node` runs the graph in-process
 and needs no server. Studio is a **separate dev server** you start by hand.
 
 ```bash
-ssh 192.168.1.16 'setsid nohup ~/ros2_ws/scripts/start_studio.sh \
+ssh 192.168.1.5 'setsid nohup ~/ros2_ws/scripts/start_studio.sh \
     > /tmp/langgraph_dev.log 2>&1 < /dev/null &'
 ```
 
@@ -480,13 +481,13 @@ a reason — every line in it is something that fails quietly if you get it wron
 It takes 30-60 s to answer. Poll rather than assume:
 
 ```bash
-ssh 192.168.1.16 'curl -s http://127.0.0.1:2024/ok'     # {"ok":true} when ready
+ssh 192.168.1.5 'curl -s http://127.0.0.1:2024/ok'     # {"ok":true} when ready
 ```
 
 Log: `/tmp/langgraph_dev.log`. To stop it:
 
 ```bash
-ssh 192.168.1.16 'pkill -f "langgrap[h] dev"'
+ssh 192.168.1.5 'pkill -f "langgrap[h] dev"'
 ```
 
 **The brackets are not a typo and not optional.** `pkill -f "langgraph dev"`
@@ -501,13 +502,13 @@ string `langgrap[h]`, so it only matches the server.
 It binds to localhost deliberately. Tunnel from the machine with the browser:
 
 ```bash
-ssh -N -L 2024:localhost:2024 rakhi24@192.168.1.16
+ssh -N -L 2024:localhost:2024 rakhi24@192.168.1.5
 ```
 
 then open `https://smith.langchain.com/studio/?baseUrl=http://127.0.0.1:2024`.
 
 **The tunnel is not just convenience.** Studio is served over HTTPS, so a
-browser blocks it calling `http://192.168.1.16:2024` as mixed content.
+browser blocks it calling `http://192.168.1.5:2024` as mixed content.
 `http://127.0.0.1` is exempt as a secure context, so tunnelling is what makes
 the hosted UI work at all. `langgraph dev --tunnel` is the alternative and puts
 a public HTTPS URL in front of the robot's agent for the life of the process.

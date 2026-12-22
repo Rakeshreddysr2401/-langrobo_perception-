@@ -209,7 +209,8 @@ rate gate ever sees it. See [docs/archive/TODO.md](archive/TODO.md) §31.
 
 | layer | what it means | what to do — physically |
 |---|---|---|
-| `camera` | the D555's on-camera DDS server is dead | **unplug its PoE cable ~5 s and replug.** No software restart recovers this |
+| `camera` + `map`, depth 0 Hz but infrared fine | USB side of the D555 stuck (2026-12-22) | **unplug its USB cable at the Jetson 10 s, replug**, then `./rover up` |
+| `camera` (PoE link) | the D555's on-camera DDS server is dead | **unplug its PoE cable ~5 s and replug.** No software restart recovers this |
 | `camera`, right after a replug | the D555 is still booting — it takes **~60 s** after power, and `./rover up` waits only 40 s | wait a minute, then `./rover camera` alone (2026-09-28: failed in `up`, passed at 30 Hz a minute later) |
 | `slam` | `✗ cuVSLAM is already publishing map -> odom` | pose was started without `SLAM=false`. `SLAM=false ./rover pose`, `./rover fused`, `./rover slam` |
 | `nav` | the gate shows both costmaps at **0.0 Hz** and nav.log stops after `Configured MPPI Controller` | nav2's lifecycle manager lost a service reply under load (2026-09-28). Run `./rover nav` again |
