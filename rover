@@ -67,7 +67,7 @@ set -eo pipefail
 IMAGE=${IMAGE:-orin-nav:2.0}
 NAME=${NAME:-rover}
 LAPTOP_USER=${LAPTOP_USER:-rakhi24}   # LAPTOP_IP is DISCOVERED, not fixed: DHCP moves it
-PI5_HOST=${PI5_HOST:-192.168.1.16}    # fixed — unlike the laptop, not on DHCP
+PI5_HOST=${PI5_HOST:-10.0.0.2}         # the direct cable: fixed. Its WiFi address is DHCP (moved 2026-12-22)
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The code, by what it does. Each folder is mounted read-only into the container
 # under /opt/rover/<same name>: edit on the host, restart the layer, no rebuild.
@@ -1886,7 +1886,7 @@ clock)
   ;;
 
 net)
-  IF=$(ip route get 192.168.1.16 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev") print $(i+1); exit}')
+  IF=$(ip route | awk '/^default/{for(i=1;i<NF;i++) if($i=="dev") print $(i+1); exit}')   # the WiFi link
   echo "  link:   $IF  $(iw dev "$IF" link 2>/dev/null | awk '/signal/{printf "signal %s %s  ", $2, $3} /tx bitrate/{printf "tx %s %s", $3, $4}')"
   echo "  (signal: better than -60 dBm is good, -70 is marginal, -75 drops frames)"
   for h in "Pi 5:$PI5_HOST" "router:$(ip route | awk '/default/{print $3; exit}')"; do

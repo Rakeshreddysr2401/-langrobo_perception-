@@ -46,7 +46,7 @@ PROBE_SILENT_S = 3 * PERIOD_S   # no line for this long: the probe is stuck, sta
 PROBE_REFRESH_S = 120           # a topic that went to 0: try a fresh probe, at most this often
 DOWN_CHECKS = 3                 # consecutive bad probes before a layer counts as down
 MAX_RESTARTS, RESTART_WINDOW_S = 2, 900
-PI5 = os.environ.get('PI5_HOST', '192.168.1.16')
+PI5 = os.environ.get('PI5_HOST', '10.0.0.2')
 CAM = '/camera/camera0'
 
 # bring-up order; (layer, topic, minimum Hz). Same numbers as ./rover status.

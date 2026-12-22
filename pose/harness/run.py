@@ -219,7 +219,7 @@ def teleop_auto():
     """The Pi 5 teleop streams zeros over every command in MANUAL."""
     import urllib.request
     try:
-        with urllib.request.urlopen('http://192.168.1.16:8091/mode', timeout=4) as r:
+        with urllib.request.urlopen('http://10.0.0.2:8091/mode', timeout=4) as r:
             return '"manual": true' not in r.read().decode()
     except Exception:  # noqa: BLE001 -- unreachable teleop is reported, not fatal
         return None
