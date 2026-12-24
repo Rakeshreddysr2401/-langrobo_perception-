@@ -20,6 +20,13 @@ round, fresh every sweep; the camera sees 3-27 cm, ahead only, and remembers.
   cleared  a tall mark the LiDAR now sees THROUGH (a beam passes the cell
            and returns from beyond it): it has moved. Erased from the grid
            nav2 and goal_exec read.
+  feet     a NEW camera mark within FOOT_R of a person being followed
+           (/follow/people_at, only while following): their shoes, which stick
+           out past the shin the LiDAR hits. 2026-12-24: the owner stood 35 cm
+           ahead and stepped back; the shoe marks stayed 2-15 cm in front of the
+           bumper, where the camera cannot see, and "follow me" held for a
+           minute. Treated as tall, and a beam vouches for it from FEET_FROM.
+           What was marked before the person came is never feet.
   body     a mark under the rover's own outline: the rover is standing there.
            Erased too.
 
@@ -42,6 +49,10 @@ HIT_R_CELLS = 2        # 5 cm at 2.5 cm: a LiDAR hit tags camera marks this near
 HIT_KEEP_S = 8.0       # s a LiDAR hit counts for tagging (nvblox marks lag the scan)
 BACK_S = 1.0           # s: a cell hit this recently is not seen through
 FREE_FROM = 0.25       # m from the laser: the first cell a beam vouches for
+FEET_FROM = 0.12       # m from the laser: the same for a feet mark (the laser reads from 5 cm)
+FOOT_R = 0.30          # m from where the person is: a shoe's length
+FOOT_KEEP_S = 4.0      # s a sighting counts for tagging (nvblox marks lag the person)
+FOOT_AWAY_S = 1.0      # s: a mark with a person seen by it this recently is not erased
 FREE_MARGIN = 0.12     # m short of the hit: the last cell a beam vouches for
 FREE_MAX = 4.0         # m: beyond this a beam vouches for nothing
 VIEW_S = 3.0           # s in the camera's view, still marked = real
@@ -65,6 +76,9 @@ class GhostMap:
         self.hits = []                      # [(t, keys)] recent LiDAR hit cells
         self.tall = set()
         self.cleared = set()
+        self.feet = set()
+        self.people = []                    # [(t, x, y)] where followed people were, odom
+        self.last_occ = None                # keys of the grid before this one
         self.view_s = {}                    # cleared key -> seconds in view, still marked
         self.occ = np.zeros(0, np.int64)    # keys nvblox marks now
         self._dil = [(dx, dy) for dx in range(-HIT_R_CELLS, HIT_R_CELLS + 1)
@@ -105,10 +119,26 @@ class GhostMap:
         j = np.where(np.abs(b_ang[j - 1] - c_ang) < np.abs(b_ang[j] - c_ang), j - 1, j)
         aimed = np.abs(b_ang[j] - c_ang) <= max(spacing, 1e-6)            # a beam really points at it
         beyond = b_rng[j] - FREE_MARGIN >= c_rng                        # ...and returned from past it
-        near = (c_rng >= FREE_FROM) & (c_rng <= FREE_MAX)               # where a beam vouches at all
+        feet = np.isin(tall, np.fromiter(self.feet, np.int64, len(self.feet)))
+        near = (c_rng >= np.where(feet, FEET_FROM, FREE_FROM)) & (c_rng <= FREE_MAX)   # where a beam vouches at all
         recent = self._recent_hits(BACK_S, now)
-        through = tall[aimed & beyond & near & ~np.isin(tall, recent)]
+        stay = np.isin(tall, recent) | (feet & self._by_people(tall, FOOT_AWAY_S, now))
+        through = tall[aimed & beyond & near & ~stay]
         self.cleared.update(through.tolist())
+
+    def on_people(self, xys, now):
+        """xys: [(x, y)] of the people in view now, odom."""
+        self.people = [p for p in self.people if now - p[0] <= FOOT_KEEP_S]
+        self.people += [(now, float(x), float(y)) for x, y in xys]
+
+    def _by_people(self, keys, within, now):
+        """Bool per key: a person was within FOOT_R of it in the last `within` s."""
+        at = np.array([(x, y) for t, x, y in self.people if now - t <= within]).reshape(-1, 2)
+        if not len(at) or not len(keys):
+            return np.zeros(len(keys), bool)
+        ix, iy = self._unkey(keys)
+        c = np.stack([(ix + 0.5) * self.res, (iy + 0.5) * self.res], 1)
+        return (np.hypot(*(c[:, None] - at[None]).transpose(2, 0, 1)) <= FOOT_R).any(1)
 
     def on_grid(self, occ_xy_idx, now):
         """occ_xy_idx (N, 2) int: the global cell indices nvblox marks now.
@@ -118,9 +148,16 @@ class GhostMap:
         hits = self._recent_hits(HIT_KEEP_S, now)
         if occ.size and hits.size:
             self.tall.update(occ[np.isin(occ, self._dilate(hits))].tolist())
+        if self.last_occ is not None and self.people and occ.size:
+            new = occ[~np.isin(occ, self.last_occ)]
+            shoes = new[self._by_people(new, FOOT_KEEP_S, now)].tolist()
+            self.feet.update(shoes)
+            self.tall.update(shoes)
+        self.last_occ = occ
         # nvblox let go of a cell itself: nothing left to keep about it
         live = set(occ.tolist())
         self.tall &= live
+        self.feet &= live
         gone = self.cleared - live
         self.cleared -= gone
         for k in gone:
@@ -154,6 +191,7 @@ class GhostMap:
             if self.view_s[k] >= VIEW_S:
                 self.cleared.discard(k)
                 self.tall.discard(k)       # the LiDAR passes over it: low, keep it
+                self.feet.discard(k)
                 del self.view_s[k]
 
     # ── output ───────────────────────────────────────────────────────────────

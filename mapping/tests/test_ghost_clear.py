@@ -132,6 +132,56 @@ def test_state_follows_nvblox_letting_go():
     assert not g.tall and not g.cleared
 
 
+SHOES = cells(0.30, -0.05, 0.42, 0.05)        # shoe marks close ahead of the rover, no LiDAR hit near
+
+
+def _person_stands_and_leaves(before=np.zeros((0, 2), np.int64)):
+    """The owner, 2026-12-24: 45 cm ahead, shoes marked, then steps back to 1.5 m."""
+    g = G.GhostMap()
+    g.on_scan(*fan(wall_only), now=0.0)
+    g.on_grid(before, now=0.2)
+    g.on_people([(0.45, 0.0)], now=1.0)
+    g.on_grid(np.unique(np.concatenate([before, SHOES]), axis=0), now=1.2)
+    return g
+
+
+def test_the_shoes_of_a_person_who_stepped_back_are_erased():
+    g = _person_stands_and_leaves()
+    g.on_scan(*fan(wall_only), now=1.5)
+    assert erased(g, SHOES).sum() == 0, 'still standing there: kept'
+    g.on_people([(1.5, 0.0)], now=3.0)
+    g.on_scan(*fan(wall_only), now=3.1)
+    assert erased(g, SHOES).all()
+
+
+def test_shoes_are_erased_nearer_than_other_marks():
+    g = G.GhostMap()
+    close = cells(0.15, -0.03, 0.22, 0.03)
+    g.on_grid(np.zeros((0, 2), np.int64), now=0.0)
+    g.on_people([(0.35, 0.0)], now=1.0)
+    g.on_grid(close, now=1.2)
+    g.on_scan(*fan(wall_only), now=4.0)
+    assert erased(g, close).all()
+
+
+def test_a_thing_that_was_there_before_the_person_is_kept():
+    g = _person_stands_and_leaves(before=SHOES)
+    g.on_people([(1.5, 0.0)], now=3.0)
+    for t in range(3, 12):
+        g.on_scan(*fan(wall_only), now=t + 0.5)
+        g.on_grid(SHOES, now=t + 0.6)
+    assert erased(g, SHOES).sum() == 0
+
+
+def test_a_low_thing_marked_away_from_the_person_is_kept():
+    g = G.GhostMap()
+    g.on_grid(np.zeros((0, 2), np.int64), now=0.0)
+    g.on_people([(1.0, 0.5)], now=1.0)
+    g.on_grid(SHOES, now=1.2)
+    g.on_scan(*fan(wall_only), now=5.0)
+    assert erased(g, SHOES).sum() == 0
+
+
 if __name__ == '__main__':
     fails = 0
     for name, fn in sorted(globals().items()):

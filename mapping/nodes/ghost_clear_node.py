@@ -2,12 +2,14 @@
 """ghost_clear_node.py — nvblox's grid with the marks of moved things erased.
 
     /nvblox_node/static_occupancy_grid  (nvblox)  ->  /ghost_clear/grid   (nav2, goal_exec, reach)
+    /follow/people_at (follow_node, while following: whose shoes to forget)
     /scan, /odom, /depth_gate/passed                   /ghost_clear/erased (RViz: what was erased)
 
 The rule is ghost_clear.py (why, and what is never erased). ROVER_GHOST_CLEAR=off
 passes the grid through unchanged -- the old behaviour, same topic.
 """
 import array
+import json
 import math
 import os
 import time
@@ -19,7 +21,7 @@ from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import LaserScan
-from std_msgs.msg import Header
+from std_msgs.msg import Header, String
 from tf2_ros import Buffer, TransformListener
 
 import ghost_clear as G
@@ -52,10 +54,17 @@ class GhostClear(Node):
         self.create_subscription(LaserScan, '/scan', self._scan, qos_profile_sensor_data)
         self.create_subscription(Odometry, '/odom', self._odom, 10)
         self.create_subscription(Header, PASSED, lambda _: setattr(self, 'passed_t', time.time()), 10)
+        self.create_subscription(String, '/follow/people_at', self._people, 10)
         self.ms, self.n = 0.0, 0
         self.create_timer(10.0, self._report)
         self.get_logger().info(f'ghost_clear up: {GRID_IN} -> {GRID_OUT} '
                                f'({"erasing moved things" if self.on else "PASS-THROUGH (ROVER_GHOST_CLEAR=off)"})')
+
+    def _people(self, m):
+        try:
+            self.g.on_people([(float(x), float(y)) for x, y in json.loads(m.data)], time.time())
+        except (ValueError, TypeError):
+            pass
 
     def _odom(self, m):
         p = m.pose.pose
@@ -118,7 +127,7 @@ class GhostClear(Node):
     def _report(self):
         if self.on:
             self.get_logger().info(
-                f'marks {self.g.occ.size}, tall {len(self.g.tall)}, erased {len(self.g.cleared)}; '
+                f'marks {self.g.occ.size}, tall {len(self.g.tall)}, feet {len(self.g.feet)}, erased {len(self.g.cleared)}; '
                 f'scan {self.ms / max(self.n, 1):.1f} ms avg over {self.n}')
         self.ms, self.n = 0.0, 0
 

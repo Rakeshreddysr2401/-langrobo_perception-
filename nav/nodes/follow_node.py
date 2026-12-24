@@ -10,6 +10,7 @@
                      Pi 5 bridge, like goal_stamp on /goal_exec/status)
     /follow/cancel   std_msgs/Empty
         -> /cmd_vel          while following, and a stop when it ends
+           /follow/people_at JSON [[x, y], ...] odom: the people in view (ghost_clear)
            /follow/status    JSON on every change and at 2 Hz while following:
                              state (finding | following | done), target, dist,
                              bearing, vx, wz, blocked, holding, searching
@@ -123,6 +124,7 @@ class FollowNode(Node):
         for topic in ('/goal_exec/goal', '/goal_exec/turn', '/reach/goal'):
             self.create_subscription(PoseStamped, topic,
                                      lambda _, t=topic: self._end('taken over', f'a goal on {t}'), 10)
+        self.people_at = self.create_publisher(String, '/follow/people_at', 10)
         self.create_subscription(String, '/goal_exec/pass',
                                  lambda _: self._end('taken over', 'a pass on /goal_exec/pass'), 10)
         self.get_logger().info(f'follow up; gap {GAP} m; people from {self.people_topic}; commands on {cmd_topic}'
@@ -184,6 +186,9 @@ class FollowNode(Node):
         t = float(d.get('stamp', time.time()))
         self.people_t = time.time()
         people = d.get('people', [])
+        # where they stand: ghost_clear forgets their shoe marks once they step away
+        self.people_at.publish(String(data=json.dumps(
+            [[p['x'], p['y']] for p in people if p.get('x') is not None and p.get('y') is not None])))
         if self.pending:
             first = self.pending.setdefault('first_people', time.time())
             if not self.f.start(t, people, self.pending['id'], find=self.pending['find']):
