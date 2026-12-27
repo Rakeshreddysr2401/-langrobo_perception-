@@ -1,4 +1,29 @@
-# Open issues — where things stand (newest first; last updated 2026-12-22)
+# Open issues — where things stand (newest first; last updated 2026-12-27)
+
+## 2026-12-27 — LiDAR moved for the phone face; camera USB stalled again
+
+The owner put the C1 5 cm further back and on a 5.5 cm acrylic riser, to fit a phone (KINO's face) in front of it.
+- **Done:** `description/params.yaml` (`lidar.front_gap` 0.07, `lidar.riser` 0.055): laser at x 0.084, z 0.305, rover
+  top 0.316. Yaw re-measured by driving, `./rover lidar --calibrate`: **87.94 deg** (was 88.60), 6 legs, spread 1.2.
+  nav2's scan limits 0.30 -> 0.40 (at 0.30 the raised scan would have been DROPPED, silently); overhang limits
+  0.31 -> 0.36 (nvblox slice, `depth_obstacles.py`, `camera_low`); `cam_lidar_calib.py` band 25.5-35.5 cm.
+  `description/build` now checks these limits. Checked standing: every layer passes, the costmap's lidar cells match
+  `/scan` within ~2 cm front / left / back, nothing of the robot or the phone in the scan (nearest 44 cm).
+- **OPEN: owner to tape-measure** floor -> LiDAR top (expect 31.6 cm) and nose -> LiDAR front (expect 7.0 cm); both
+  are `described`. The phone and its holder must stay below the laser plane: under ~8 cm above the frame top.
+- **OPEN: camera vs LiDAR yaw.** `./rover camera --lidar` at one spot: -1.7 to -3.6 deg (before the move about +-1).
+  One spot spread 2 deg, so nothing was changed. Capture 4-6 hand-placed poses, then `--solve`. Those 5 one-spot readings (3 at the old
+  yaw) are set aside in `logs/calib/cam_lidar_20261227_one_spot.jsonl`, out of `--solve`'s way.
+- **OPEN: the twin** (`kino_sim/description/rover`) still has the old LiDAR position, and `rl2/world.py` trains with
+  `LIDAR_Z` 0.25.
+- **Camera USB stalled again** at 09:13 (`control_transfer` / `USBDEVFS_CLEAR_HALT`, IR 0.4 Hz): unplugging and
+  replugging the USB fixed it, as on 2026-12-22. After `./rover camera` the LiDAR driver is down too: restart in
+  order camera -> `SLAM=false ./rover pose` -> lidar -> fused -> slam -> map -> nav -> vlm -> detect.
+- **slam said "ambiguous" (0.83 vs 0.76) and started an empty room** although the best fit was 2.6 cm from the
+  saved pose. Recovered: the room from `maps/archive/home_20261227-1000/` copied back to `maps/last.*`, then
+  `SLAM_START_POSE=0.656,0.454,3.115 ./rover slam` (locked at 0.654, 0.427, 177.7 deg; room id kept, the brain
+  serves 3 saved places). Before the move: `~/rover_backups/maps_20261227_before_lidar_move`.
+
 
 ## 2026-12-22 — camera depth dies on USB; sonars ignored; addresses moved
 

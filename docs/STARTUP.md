@@ -607,7 +607,7 @@ left. The difference is deliberate in some places and a known gap in others.
 
 - **A human watches, every time.** The rover cannot see anything flatter than
   5 cm, anything low beside or behind it that the camera never faced (the
-  LiDAR sees all round, but only at 25 cm), or **downward**: there is no
+  LiDAR sees all round, but only at 30.5 cm -- 25 until 2026-12-26), or **downward**: there is no
   drop-off detection at all.
 - **Tapping MANUAL on the phone cancels the active nav2 goal.** That is the stop.
 - **Studio can drive.** With ROS sourced, a `navigate` turn typed into the

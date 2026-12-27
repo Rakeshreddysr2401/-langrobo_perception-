@@ -387,7 +387,7 @@ moved** (`mapping/nodes/ghost_clear.py`; OPEN_ISSUES S10). A camera mark the
 LiDAR also hit is tall -- a person, a chair; once a LiDAR beam returns from
 beyond it, it moved, and it is erased from `/ghost_clear/grid`, the grid nav2
 and goal_exec read. Marks under the rover are erased too. A mark only the
-camera saw (a shoe, a box under the 25 cm LiDAR plane) is never erased by the
+camera saw (a shoe, a box under the 30.5 cm LiDAR plane) is never erased by the
 LiDAR; it comes back if the LiDAR hits it again or the camera keeps seeing it.
 Floor-tested with the owner the same day: legs left behind the rover erased, a
 box kept with the camera turned away.
@@ -407,7 +407,7 @@ box kept with the camera turned away.
 
 | colour | meaning |
 |---|---|
-| RED | only the LiDAR says blocked (walls, legs, people -- the 25 cm plane) |
+| RED | only the LiDAR says blocked (walls, legs, people -- the 30.5 cm plane) |
 | ORANGE | only the camera says blocked (low things under the LiDAR -- or a phantom) |
 | PURPLE | both agree |
 | GREY | erased by ghost_clear: moved away, NOT an obstacle |
@@ -641,5 +641,5 @@ cd /logs && python3 /opt/rover/perception/tools/live_ground.py grab           # 
 ros2 topic echo /frames/status                                                 # kept / skipped / disk
 ```
 
-The LiDAR check is independent only for things that reach its plane (25 cm up); lower things show what is
+The LiDAR check is independent only for things that reach its plane (30.5 cm up; 25 until 2026-12-26); lower things show what is
 behind them. Tests: `perception/tests/test_frame_capture.py` (24).
