@@ -129,10 +129,15 @@ lidar:
   case_height:   {value: 0.0413, status: datasheet, source: "RPLIDAR C1 datasheet, Figure 4-1"}
   plane_above_base: {value: 0.0298, status: datasheet, source: "RPLIDAR C1 datasheet: laser receiving and emitting height"}
   mass:          {value: 0.110, status: datasheet, source: "RPLIDAR C1 datasheet"}
-  front_gap:     {value: 0.02,   status: measured, source: "nose of the frame to the C1's front edge", date: 2026-09-24}
+  # MOVED 2026-12-26 (owner): 5 cm back, and up on an acrylic box, to make room in front for a phone (the
+  # robot's face). The laser plane went from 25.0 to 30.5 cm, the rover's top from 26.1 to 31.6 cm. The phone and
+  # its holder must stay BELOW the plane, or the LiDAR sees them as an obstacle. Yaw re-calibrated 2026-12-27 (below).
+  front_gap:     {value: 0.07,   status: described, source: "owner: moved 5 cm back (was 0.02, measured 2026-09-24)", date: 2026-12-26}
+  riser:         {value: 0.055,  status: described, source: "owner: acrylic box under the C1, 5.5 cm high (0 before)", date: 2026-12-26}
   y:             {value: 0.0,    status: measured, source: "centred left-right", date: 2026-09-24}
-  # the C1's base sits directly on the frame top (owner, 2026-09-24)
-  yaw:           {value: 1.5463, status: calibrated, source: "./rover lidar --calibrate, +88.60 deg, 5 legs, spread 0.76 deg", date: 2026-09-22}
+  # the C1's base sits on the riser, the riser on the frame top (directly on the frame until 2026-12-26)
+  # Re-measured after the move to the riser (2026-12-27): 87.94 deg, was 88.60 (2026-09-22, 5 legs, spread 0.76).
+  yaw:           {value: 1.5349, status: calibrated, source: "./rover lidar --calibrate, +87.94 deg, 6 legs, spread 1.23 deg", date: 2026-12-27}
 
 # Two front ultrasonic sensors (HC-SR04 type, run at 3.3 V) on the front, on
 # their own ESP32 (firmware/HARDWARE.md section 2b). Owner 2026-10-19: each centre

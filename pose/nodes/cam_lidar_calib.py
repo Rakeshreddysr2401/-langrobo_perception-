@@ -42,7 +42,7 @@ from common import icp  # noqa: E402
 
 OUT = Path('/logs/calib/cam_lidar.jsonl')
 NS = '/camera/camera0/depth'
-BAND = (0.20, 0.30)          # m above the floor: straddles the 25 cm laser plane
+BAND = (0.255, 0.355)        # m above the floor: straddles the 30.5 cm laser plane (25 until 2026-12-26)
 ZMAX = 3.0                   # m along the optical axis: past this depth is too noisy
 # a well-framed view (a corner) scored ~1000 on 2026-09-25; a single flat wall 34
 MIN_EIG = 200

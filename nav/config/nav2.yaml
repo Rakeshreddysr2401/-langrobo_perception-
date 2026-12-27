@@ -610,16 +610,17 @@ global_costmap:
         plugin: nav2_costmap_2d::ObstacleLayer
         enabled: true
         footprint_clearing_enabled: true
-        max_obstacle_height: 0.30
+        max_obstacle_height: 0.40
         observation_sources: scan
         scan:
           topic: /scan
           data_type: LaserScan
           marking: true
           clearing: true
-          # the scan is at z 0.25 in odom (the laser plane, description/)
+          # the scan is at z 0.305 in odom (the laser plane, description/; 0.25 until 2026-12-26).
+          # A limit below it drops every scan point: 0.40, checked by description/build.
           min_obstacle_height: 0.0
-          max_obstacle_height: 0.30
+          max_obstacle_height: 0.40
           # 0.05 (the C1 driver's range_min) from 0.20, 2026-10-19. 0.20 left
           # everything within ~15 cm of the nose (the LiDAR is 4.8 cm behind it)
           # and right beside the LiDAR unmarked -- and the camera is blind under
@@ -851,16 +852,17 @@ local_costmap:
         plugin: nav2_costmap_2d::ObstacleLayer
         enabled: true
         footprint_clearing_enabled: true
-        max_obstacle_height: 0.30
+        max_obstacle_height: 0.40
         observation_sources: scan
         scan:
           topic: /scan
           data_type: LaserScan
           marking: true
           clearing: true
-          # the scan is at z 0.25 in odom (the laser plane, description/)
+          # the scan is at z 0.305 in odom (the laser plane, description/; 0.25 until 2026-12-26).
+          # A limit below it drops every scan point: 0.40, checked by description/build.
           min_obstacle_height: 0.0
-          max_obstacle_height: 0.30
+          max_obstacle_height: 0.40
           # 0.05 (the C1 driver's range_min) from 0.20, 2026-10-19. 0.20 left
           # everything within ~15 cm of the nose (the LiDAR is 4.8 cm behind it)
           # and right beside the LiDAR unmarked -- and the camera is blind under
@@ -1066,14 +1068,14 @@ collision_monitor:
       type: pointcloud
       topic: /goal_exec/obstacles
       min_height: 0.015
-      max_height: 0.30
+      max_height: 0.36
       source_timeout: 0.0
       enabled: true
     scan:
       type: scan
       topic: /scan
       min_height: 0.0
-      max_height: 0.30
+      max_height: 0.40
       enabled: true
     sonar_left:
       type: range

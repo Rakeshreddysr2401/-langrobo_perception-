@@ -98,8 +98,11 @@ def derive(p):
     g['cam_yaw'] = v['camera.yaw']
 
     lx = g['nose_x'] - v['lidar.front_gap'] - v['lidar.case_size'] / 2
-    g['lidar_case'] = (lx, v['lidar.y'], g['frame_top'] + v['lidar.case_height'] / 2)
-    g['lidar'] = (lx, v['lidar.y'], g['frame_top'] + v['lidar.plane_above_base'])
+    base = g['frame_top'] + v['lidar.riser']
+    g['riser'] = (lx, v['lidar.y'], g['frame_top'] + v['lidar.riser'] / 2)
+    g['lidar_case'] = (lx, v['lidar.y'], base + v['lidar.case_height'] / 2)
+    g['lidar'] = (lx, v['lidar.y'], base + v['lidar.plane_above_base'])
+    g['top'] = base + v['lidar.case_height']           # the rover's highest point
     g['lidar_yaw'] = v['lidar.yaw']
 
     # the two front sonars: at the front corners, faces flush with the nose unless inset
@@ -184,6 +187,9 @@ def urdf(p, g):
     out.append(link('lidar_case', box(v['lidar.case_size'], v['lidar.case_size'], v['lidar.case_height']),
                     colour=BLACK))
     out.append(joint('lidar_case_joint', 'lidar_case', g['lidar_case']))
+    if v['lidar.riser'] > 0:
+        out.append(link('lidar_riser', box(v['lidar.case_size'], v['lidar.case_size'], v['lidar.riser']), colour=GREY))
+        out.append(joint('lidar_riser_joint', 'lidar_riser', g['riser']))
     out.append(link('laser'))
     out.append(joint('laser_joint', 'laser', g['lidar'], (0, 0, g['lidar_yaw'])))
 
@@ -276,6 +282,19 @@ def drift(g):
                    grab(rel, r'^METRES_PER_COUNT = math\.pi \* ([\d.]+) /'), v['odometry.wheel_diameter']))
 
     bad = 0
+    # Height limits. A limit below the laser plane throws EVERY scan point away without a word (nav2 at 0.30 with
+    # the plane at 0.305 after the C1 was raised, 2026-12-26); one below the top lets it drive under a table edge.
+    nav = (REPO / 'nav/config/nav2.yaml').read_text()
+    scans = [float(x) for x in re.findall(r'topic: /scan\b(?:(?!topic:)[\s\S])*?max_(?:obstacle_)?height: ([\d.]+)', nav)]
+    layers = [float(x) for x in re.findall(r'^        max_obstacle_height: ([\d.]+)', nav, re.M)]
+    lows = [grab('mapping/launch/nvblox.launch.py', r"'static_mapper\.esdf_slice_max_height': ([\d.]+)"),
+            grab('nav/nodes/depth_obstacles.py', r'^Z_MAX = ([\d.]+)')]
+    lows += [float(x) for x in re.findall(r'topic: /goal_exec/obstacles\b(?:(?!topic:)[\s\S])*?max_height: ([\d.]+)', nav)]
+    for name, have, need in (('nav2 keeps the scan (height limits)', scans + layers, g['lidar'][2] + 0.03),
+                             ('overhangs lower than the rover are obstacles', lows, g['top'] + 0.04)):
+        if len(have) < 3 or any(h is None or h < need for h in have):
+            print(f'  ✗  {name}: {have}  each must be at least {need:.3f}')
+            bad += 1
     for name, got, want in checks:
         gt = got if isinstance(got, tuple) else (got,)
         wt = want if isinstance(want, tuple) else (want,)
@@ -285,7 +304,7 @@ def drift(g):
         elif any(abs(a - b) > TOL for a, b in zip(gt, wt)):
             print(f'  ✗  {name}: {got}  should be {tuple(round(w, 4) for w in wt) if len(wt) > 1 else round(wt[0], 4)}')
             bad += 1
-    print(f'  drift: {len(checks) - bad}/{len(checks)} copies agree with params.yaml')
+    print(f'  drift: {len(checks) + 2 - bad}/{len(checks) + 2} copies and limits agree with params.yaml')
     return bad
 
 
@@ -294,7 +313,7 @@ def summary(g):
     print(f'  wheels:    x ±{g["wheel_x"]:.4f}  y ±{g["wheel_y"]:.3f}  z {g["wheel_z"]:.3f}')
     print('  camera0_link: x {:+.4f} y {:+.4f} z {:.4f}'.format(*g['cam'])
           + '   (tape+datasheet: x {:+.4f} y {:+.4f})'.format(*g['cam_geom']))
-    print('  laser:        x {:+.4f} y {:+.4f} z {:.4f}  yaw {:.4f}'.format(*g['lidar'], g['lidar_yaw']))
+    print('  laser:        x {:+.4f} y {:+.4f} z {:.4f}  yaw {:.4f}   top {:.4f}'.format(*g['lidar'], g['lidar_yaw'], g['top']))
     print(f'  envelope:  front {g["env_front"]:.3f}  rear {g["env_rear"]:.3f}  side {g["env_side"]:.3f}'
           f'  = {(g["env_front"] + g["env_rear"]) * 100:.1f} x {g["env_side"] * 200:.1f} cm')
 

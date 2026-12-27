@@ -63,6 +63,12 @@ footprint, `vo_node`'s fallback, the firmware and the Phase 1 odometry constants
 (`WHEEL_BASE_M`, `WHEEL_BASE_ROT_M`, `METRES_PER_COUNT`), and the pivot
 scripts' corners.
 
+The same check holds the HEIGHT limits to the LiDAR (since 2026-12-26, when the C1 went up on a riser):
+every `/scan` limit in nav2.yaml must be at least 3 cm above the laser plane (below it, nav2 drops every
+scan point without a word), and the overhang limits (nvblox `esdf_slice_max_height`, `depth_obstacles.py`
+`Z_MAX`, nav2's `camera_low`) at least 4 cm above the rover's top. Move the LiDAR: change `lidar.*` here,
+run `description/build`, fix what it names, re-run `./rover lidar --calibrate` (it drives 20 cm).
+
 ## Placeholders
 
 `mass.total` is **assumed 3.5 kg (3–4)**, on the owner's word until it is weighed.

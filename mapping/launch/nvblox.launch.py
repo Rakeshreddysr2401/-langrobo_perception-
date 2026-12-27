@@ -105,7 +105,8 @@ def generate_launch_description():
                 # LiDAR) until its wheels jammed on the table's base. ~5 cm of margin:
                 # what hangs lower than this is kept out from under. Same band:
                 # nav/nodes/depth_obstacles.py Z_MAX.
-                'static_mapper.esdf_slice_max_height': 0.31,
+                # 0.36 from 0.31, 2026-12-26: the LiDAR went up on a box, the rover is 31.6 cm tall now.
+                'static_mapper.esdf_slice_max_height': 0.36,
                 'static_mapper.esdf_slice_height': 0.16,
 
                 # How far out to trust depth into the map. Stereo error grows

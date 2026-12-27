@@ -123,12 +123,27 @@
   </link>
   <joint name="lidar_case_joint" type="fixed">
     <parent link="base_link"/><child link="lidar_case"/>
-    <origin xyz="0.1342 0 0.2407" rpy="0 0 0"/>
+    <origin xyz="0.0842 0 0.2957" rpy="0 0 0"/>
+  </joint>
+  <link name="lidar_riser">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.0556 0.0556 0.055"/></geometry>
+      <material name="grey"><color rgba="0.6 0.6 0.65 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.0556 0.0556 0.055"/></geometry>
+    </collision>
+  </link>
+  <joint name="lidar_riser_joint" type="fixed">
+    <parent link="base_link"/><child link="lidar_riser"/>
+    <origin xyz="0.0842 0 0.2475" rpy="0 0 0"/>
   </joint>
   <link name="laser"/>
   <joint name="laser_joint" type="fixed">
     <parent link="base_link"/><child link="laser"/>
-    <origin xyz="0.1342 0 0.2498" rpy="0 0 1.5463"/>
+    <origin xyz="0.0842 0 0.3048" rpy="0 0 1.5349"/>
   </joint>
 
   <!-- the two front sonars (HC-SR04): x along the beam; /sonar/left and
