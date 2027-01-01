@@ -1283,7 +1283,9 @@ face)
   assert_rate /camera/camera0/color/image_raw 5 "colour camera" || die "no colour stream -- ./rover camera"
   kill_match 'face_id_node.py'
   echo "[face] faces -> names (family) or guest, on /vision/faces"
-  dexec "exec python3 $PERCEPTION/nodes/face_id_node.py > /tmp/face_id.log 2>&1"
+  # FACE_WATCH_HZ (default 1): look for a face once a second even when nobody asks, so the
+  # Pi brain can greet family walking up (/vision/face_event). 0 = asleep unless asked.
+  dexec "FACE_WATCH_HZ=${FACE_WATCH_HZ:-1} exec python3 $PERCEPTION/nodes/face_id_node.py > /tmp/face_id.log 2>&1"
   sleep 6
   rexec "grep -m1 'face_id up' /tmp/face_id.log | sed 's/^.*face_id up/      face_id up/'" || true
   echo "  GATE face:"

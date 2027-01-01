@@ -20,7 +20,12 @@ In   /vision/face_cmd     std_msgs/String JSON:
        {"cmd": "list", "id": ...}          -> names
        {"cmd": "who", "id": ...}           -> names in view (answered after ~1.6 s of looking)
 Asleep (no camera frames taken) unless /vision/faces has a subscriber, a face is being
-learnt, or a command came in the last 10 s.
+learnt, or a command came in the last 10 s -- or watching (watch_hz > 0, FACE_WATCH_HZ):
+it then looks watch_hz times a second for a face (YuNet only, cheap), and at hz while a
+face is there, so a family member walking up is named within ~2 s.
+Out  /vision/face_event   std_msgs/String JSON, once when a known person appears (not
+       stably seen for ARRIVE_GAP_S): {"event": "arrived", "name", "score", "px",
+       "bearing_deg", "stamp"} -- the Pi brain greets them (langrobo_core services/greeter.py).
 Out  /vision/face_result  std_msgs/String JSON: {"id", "cmd", "ok", "msg", ...}
 
 Privacy: fingerprints + one small face picture per person, in /maps/faces/
@@ -37,6 +42,7 @@ import rclpy
 from cv_bridge import CvBridge
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.serialization import deserialize_message
 from sensor_msgs.msg import CameraInfo, Image
 from std_msgs.msg import String
 
@@ -50,6 +56,9 @@ cv2.setNumThreads(int(os.environ.get("FACE_CV_THREADS", "2")))
 WAKE_S = 10.0           # awake this long after any command
 WHO_LOOK_S = 1.6        # "who" looks this long first: the name voter needs 2 of 3 frames at 2 Hz
 
+ARRIVE_GAP_S = 120.0    # a name not stably seen this long, then seen: an "arrived" event
+FACE_BUSY_S = 4.0       # watching: look at hz (not watch_hz) this long after a face was found
+
 ENROLL_MIN_PX = 40      # a face narrower than this is too small to learn from
 ENROLL_MIN_SCORE = 0.9  # YuNet's own confidence for an enrolment look
 
@@ -62,6 +71,7 @@ class FaceId(Node):
         info_topic = p("info_topic", "/camera/camera0/color/camera_info")
         self.hz = float(p("hz", 2.0))
         self.enroll_hz = float(p("enroll_hz", 6.0))
+        self.watch_hz = float(p("watch_hz", float(os.environ.get("FACE_WATCH_HZ", "0") or 0)))
         self.min_px = int(p("min_face_px", 24))          # smaller faces are reported as found, never named
         self.det_score = float(p("detect_score", 0.75))
         models = p("models", "/models/face")
@@ -78,6 +88,8 @@ class FaceId(Node):
         self.enrolling = None        # {"name", "id", "until", "feats", "best": (px, crop), "seen_two"}
         self.last_tick = 0.0
         self.last_faces = []
+        self.face_seen_at = -1e9     # last tick that found any face (watching speeds up)
+        self.named_at = {}           # name -> last time stably named (arrived events)
         # Asleep unless asked (2027-01-01): with nobody on /vision/faces it cost ~12 % of a
         # Jetson core just receiving 15 colour frames a second. Awake while /vision/faces has
         # a subscriber, while learning a face, or for WAKE_S after any command.
@@ -86,23 +98,32 @@ class FaceId(Node):
         self.pending_who = []        # "who" asked while asleep: answered after WHO_LOOK_S of looking
 
         self.create_timer(0.5, self._sleep_or_wake)
-        self.create_subscription(CameraInfo, info_topic, self._on_info, qos_profile_sensor_data)
+        # The lens numbers never change while the camera runs: read once, then stop receiving
+        # them (15 a second, decoded each time, were most of this node's CPU while asleep).
+        self.info_sub = self.create_subscription(CameraInfo, info_topic, self._on_info,
+                                                 qos_profile_sensor_data)
         self.create_subscription(String, "/vision/face_cmd", self._on_cmd, 10)
         self.pub = self.create_publisher(String, "/vision/faces", 10)
         self.res = self.create_publisher(String, "/vision/face_result", 10)
+        self.events = self.create_publisher(String, "/vision/face_event", 10)
         self.create_timer(1.0 / max(self.hz, self.enroll_hz), self._tick)
         self.get_logger().info(f"face_id up: {len(self.gallery.names())} people known; "
-                               f"{self.color_topic} at {self.hz} Hz")
+                               f"{self.color_topic} at {self.hz} Hz"
+                               + (f", watching at {self.watch_hz} Hz" if self.watch_hz > 0 else ""))
 
     # -- asleep / awake -------------------------------------------------------
-    def _wanted(self, now):
+    def _asked(self, now):
         return bool(self.enrolling) or now < self.awake_until or self.pub.get_subscription_count() > 0
+
+    def _wanted(self, now):
+        return self._asked(now) or self.watch_hz > 0
 
     def _sleep_or_wake(self):
         now = time.monotonic()
         if self._wanted(now) and self.image_sub is None:
+            # raw=True: 15 frames a second arrive, 1-6 are looked at -- only those are decoded
             self.image_sub = self.create_subscription(Image, self.color_topic, self._on_image,
-                                                      qos_profile_sensor_data)
+                                                      qos_profile_sensor_data, raw=True)
         elif not self._wanted(now) and self.image_sub is not None:
             self.destroy_subscription(self.image_sub)
             self.image_sub, self.latest, self.last_faces = None, None, []
@@ -114,6 +135,9 @@ class FaceId(Node):
 
     def _on_info(self, msg):
         self.fx, self.cx = msg.k[0], msg.k[2]
+        if self.info_sub is not None and self.fx:
+            self.destroy_subscription(self.info_sub)
+            self.info_sub = None
 
     def _reply(self, cmd, ok, msg, **extra):
         self.res.publish(String(data=json.dumps({"id": cmd.get("id"), "cmd": cmd.get("cmd"),
@@ -155,11 +179,17 @@ class FaceId(Node):
     def _tick(self):
         now = time.monotonic()
         self._answer_who(now)
-        period = 1.0 / (self.enroll_hz if self.enrolling else self.hz)
-        if now - self.last_tick < period * 0.9 or self.latest is None:
+        if self.enrolling:
+            rate = self.enroll_hz
+        elif self._asked(now) or now - self.face_seen_at < FACE_BUSY_S:
+            rate = self.hz
+        else:
+            rate = self.watch_hz                    # only watching, nobody in view
+        if now - self.last_tick < 0.9 / rate or self.latest is None:
             return
         self.last_tick = now
-        msg, self.latest = self.latest, None
+        raw, self.latest = self.latest, None
+        msg = deserialize_message(raw, Image)
         img = self.bridge.imgmsg_to_cv2(msg, "bgr8")
         h, w = img.shape[:2]
         if self.size != (w, h):
@@ -194,8 +224,26 @@ class FaceId(Node):
             f.pop("_f", None)
             f.pop("_feat", None)
         self.last_faces = faces
+        if faces:
+            self.face_seen_at = now
+        self._arrivals(faces, now)
+        if self.pub.get_subscription_count() == 0:
+            return
         self.pub.publish(String(data=json.dumps({"stamp": msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9,
                                                  "w": w, "h": h, "faces": faces})))
+
+    def _arrivals(self, faces, now):
+        """One "arrived" event per known person appearing (not named for ARRIVE_GAP_S)."""
+        for f in faces:
+            name = f["name"]
+            if not name or fg.slug(name) == fg.GUEST:
+                continue
+            if now - self.named_at.get(name, -1e9) > ARRIVE_GAP_S:
+                self.events.publish(String(data=json.dumps(
+                    {"event": "arrived", "name": name, "score": f["score"], "px": f["px"],
+                     "bearing_deg": f["bearing_deg"], "stamp": time.time()})))
+                self.get_logger().info(f"arrived: {name} ({f['px']} px, cos {f['score']})")
+            self.named_at[name] = now
 
     def _enroll_step(self, img, faces, now):
         e = self.enrolling
