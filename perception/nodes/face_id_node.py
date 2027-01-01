@@ -41,6 +41,10 @@ from std_msgs.msg import String
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import face_gallery as fg  # noqa: E402
 
+# OpenCV's DNN spreads every inference over ALL cores by default: on the shared Jetson
+# that pushed the load average from ~6 to ~22 (2027-01-01) and steals bursts from nav.
+cv2.setNumThreads(int(os.environ.get("FACE_CV_THREADS", "2")))
+
 ENROLL_MIN_PX = 40      # a face narrower than this is too small to learn from
 ENROLL_MIN_SCORE = 0.9  # YuNet's own confidence for an enrolment look
 
