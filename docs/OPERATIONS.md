@@ -585,6 +585,17 @@ ignores the field.
 
 ---
 
+### Faces — `./rover face` (2027-01-01)
+
+Names the people in front of the camera (family, else "guest"); the Pi brain uses it for "remember me",
+"who am I?", "forget my face" and the hello when family walks up (Pi docs/FACES.md).
+- Models in `models/face/` (gitignored, OpenCV Zoo; see the comment above `face)` in `./rover` for the files).
+- Faces in `maps/faces/` (0700; gallery.json + one picture per person). Never in git.
+- `FACE_WATCH_HZ=0 ./rover face`: asleep unless asked (no greeting). `./rover logs face_id` for its log.
+- By hand: `{"cmd":"enroll","name":"Rakesh"}` / `{"cmd":"who"}` / `{"cmd":"list"}` / `{"cmd":"forget","name":..}`
+  on `/vision/face_cmd` (std_msgs/String, add an `"id"`); answers on `/vision/face_result`.
+- Not named? Come within ~1 m, face the camera, good light; sideways reads "guest" for a few seconds.
+
 ## 8. Safety
 
 - **Hand-pushing is always safe.** `pidStep()` returns 0 below 0.01 m/s and

@@ -1,4 +1,19 @@
-# Open issues — where things stand (newest first; last updated 2026-12-27)
+# Open issues — where things stand (newest first; last updated 2027-01-01)
+
+## 2027-01-01 — KINO knows the family; waste cut with the same quality (branch `kino_0.11.0`)
+
+- **Faces** (`./rover face`, `perception/nodes/face_id_node.py` + `face_gallery.py`): OpenCV YuNet + SFace on the
+  colour stream, CPU, 2 threads. Family by name, else "guest"; the Pi brain asks it by voice (Pi docs/FACES.md).
+  Watches once a second (`FACE_WATCH_HZ`) and sends `/vision/face_event` "arrived" -> the Pi says hi by nickname.
+  7.5 % of a core watching. Owner enrolled (Rakesh); named to ~1-1.3 m (fx 225 at 448x252: keep that profile).
+- **Less waste, nothing lost** (each checked identical): depth_gate lookup-table disparity + raw gyro read
+  (35.7 -> 29.4 %, 60/60 frames and 2000/2000 gyro readings bit-identical); blocker/wall views and follow idle
+  without a listener; sonar bridge only with `SONAR_USE=on`; LangGraph Studio only on demand (`./rover studio`,
+  `STUDIO=1 ./rover up`); host boots to multi-user (no desktop; undo `sudo systemctl set-default graphical.target`).
+  Jetson 63 -> ~57 % busy, 5075 -> ~4590 MB. Checked and left: nvblox mesh rate (no cost), cuVSLAM viz (fusion uses it).
+- **Boot:** ESP32 unseen by the Jetson after a cold start once -> restart the Pi micro-ROS agent.
+- **Camera:** the D555 USB stalled once after a nav2 restart (CLEAR_HALT); a replug + restart in order fixed it.
+- Open: real walk-up greeting test; 25 W mode and zero-copy camera are owner decisions.
 
 ## 2026-12-27 — LiDAR moved for the phone face; camera USB stalled again
 
