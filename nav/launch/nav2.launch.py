@@ -107,8 +107,12 @@ def generate_launch_description():
         # Its private inputs conservatively map no echo to the sensor maximum;
         # raw /sonar/*, timestamps and all obstacle margins remain unchanged.
         # If the bridge exits, the same supervisor restarts the whole stack.
-        ExecuteProcess(cmd=['python3', '/opt/rover/nav/nodes/sonar_nav2_compat.py'],
-                       output='screen', **STOP_ALL),
+        # Started only when the sonars count (SONAR_USE=on, nav/nodes/sonar_feed.py): with
+        # them off (2026-12-22) collision_monitor's sonar sources are enabled: false and the
+        # bridge fed nobody, ~6 % of a core (2027-01-01).
+        *([ExecuteProcess(cmd=['python3', '/opt/rover/nav/nodes/sonar_nav2_compat.py'],
+                          output='screen', **STOP_ALL)]
+          if os.environ.get('SONAR_USE', 'off') == 'on' else []),
         Node(package='nav2_collision_monitor', executable='collision_monitor',
              name='collision_monitor', output='screen', **STOP_ALL, parameters=[CONFIG],
              remappings=[('/sonar/left', '/nav2_sonar/left'),

@@ -143,6 +143,10 @@ class FollowNode(Node):
                 return
             tr = self.buf.lookup_transform('base_link', m.header.frame_id, Time()).transform
             self.mount = (tr.translation.x, tr.translation.y, yaw_of(tr.rotation))
+        # Not following: no one reads the points (~7 % of a core for every scan,
+        # 2027-01-01). A start waits for fresh ones anyway (SCAN_STALE_S).
+        if not self.active:
+            return
         r = np.asarray(m.ranges)
         a = m.angle_min + np.arange(r.size) * m.angle_increment
         ok = np.isfinite(r) & (r > 0.05) & (r < 8.0)

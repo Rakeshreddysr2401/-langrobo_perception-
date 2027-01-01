@@ -122,6 +122,11 @@ class BlockerView(Node):
 
     def _on_grid(self, scope: str, layer: str, msg: OccupancyGrid) -> None:
         self._grids[(scope, layer)] = msg
+        # RViz-only drawing: with no viewer it cost ~12 % of a Jetson core for
+        # nobody (2027-01-01). The grids are still kept, so a viewer that joins
+        # gets a fresh picture on the next costmap update (~1 s).
+        if self._pubs[scope].get_subscription_count() == 0:
+            return
         other = self._grids.get((scope, "nvblox" if layer == "lidar" else "lidar"))
         if other is None:
             return

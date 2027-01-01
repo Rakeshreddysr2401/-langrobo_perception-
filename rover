@@ -28,6 +28,7 @@
 #   ./rover vlm        VLM pixel -> Nav2 goal bridge, for the Pi 5 brain (Phase 4)
 #   ./rover detect     YOLO + depth -> odom objects / people (TensorRT engine if built, else .pt)
 #   ./rover face       who is who: family faces by name, else "guest" (/vision/faces)
+#   ./rover studio     LangGraph Studio on the Pi 5 for a debugging session (stop: ./rover studio stop)
 #   ./rover engine     build the YOLO TensorRT engine for this JetPack's TensorRT (~8 min, GPU)
 #   ./rover track      keep seeing ONE locked thing every frame (/target/lock -> /target/state); sees only, never drives
 #   ./rover approach L DRIVES: closed-loop "go near <L>" (YOLO finds it, the tracker refines it, /reach drives)
@@ -1160,30 +1161,10 @@ up)
   esac
 
   echo
-  echo "[studio] LangGraph Studio on the Pi 5"
-  # timeout + -n: this ssh does not return on its own, the launched server
-  # holds the channel's fds open. Safe to cut — start_studio.sh is detached.
-  timeout 15 ssh -n -o BatchMode=yes "$LAPTOP_USER@$PI5_HOST" \
-    'setsid nohup ~/ros2_ws/scripts/start_studio.sh >> /tmp/langgraph_dev.log 2>&1 < /dev/null &' \
-    2>/dev/null || true
-  studio_ok=""
-  for i in 1 2 3 4 5 6; do
-    sleep 5
-    # `|| true`: until Studio is listening, curl exits 7, and under set -e a
-    # failing $(...) assignment ends the script -- silently, right here. That
-    # was OPEN_ISSUES #9 ("up exited 7 after starting Studio"); the laptop
-    # RViz step after it never ran.
-    studio_ok=$(timeout 5 ssh -o BatchMode=yes "$LAPTOP_USER@$PI5_HOST" \
-      'curl -s http://127.0.0.1:2024/ok' 2>/dev/null || true)
-    [ "$studio_ok" = '{"ok":true}' ] && break
-  done
-  if [ "$studio_ok" = '{"ok":true}' ]; then
-    echo "      ready — BOTH steps, the link alone is blocked as mixed content:"
-    echo "        1. ssh -N -L 2024:localhost:2024 $LAPTOP_USER@$PI5_HOST"
-    echo "        2. open https://smith.langchain.com/studio/?baseUrl=http://127.0.0.1:2024"
-  else
-    echo "      ✗ not up after 30s — check on the Pi 5: tail /tmp/langgraph_dev.log"
-  fi
+  echo "[studio] LangGraph Studio on the Pi 5 -- OFF unless asked (2027-01-01)"
+  # Idle it cost the Pi ~20 % CPU + 420 MB, and its studio_bridge publishes /cmd_vel too.
+  # Start it only for a debugging session: ./rover studio (stop: ./rover studio stop).
+  if [ "${STUDIO:-0}" = 1 ]; then "$0" studio; else echo "      off -- ./rover studio starts it"; fi
   echo
   echo "[langsmith] traces of real turns — cloud, already recording, no tunnel"
   echo "        https://smith.langchain.com  ->  project 'pi5'"
@@ -1251,6 +1232,40 @@ voice)
   echo "  containing the name becomes a turn (wake_detector line above says how it"
   echo "  is heard). Watch a turn land:"
   echo "     https://smith.langchain.com  ->  project pi5  ->  run turn:voice"
+  ;;
+
+studio)
+  # LangGraph Studio on the Pi 5, on demand (was started by every ./rover up until 2027-01-01).
+  if [ "${2:-}" = stop ]; then
+    timeout 15 ssh -n -o BatchMode=yes "$LAPTOP_USER@$PI5_HOST" \
+      'pkill -f "[l]anggraph dev"; sleep 2; pkill -f "[s]tudio_bridge"; pgrep -fc "[l]anggraph dev" || true'
+    echo "[studio] stopped"
+    exit 0
+  fi
+  echo "[studio] LangGraph Studio on the Pi 5"
+  # timeout + -n: this ssh does not return on its own, the launched server
+  # holds the channel's fds open. Safe to cut — start_studio.sh is detached.
+  timeout 15 ssh -n -o BatchMode=yes "$LAPTOP_USER@$PI5_HOST" \
+    'setsid nohup ~/ros2_ws/scripts/start_studio.sh >> /tmp/langgraph_dev.log 2>&1 < /dev/null &' \
+    2>/dev/null || true
+  studio_ok=""
+  for i in 1 2 3 4 5 6; do
+    sleep 5
+    # `|| true`: until Studio is listening, curl exits 7, and under set -e a
+    # failing $(...) assignment ends the script -- silently, right here. That
+    # was OPEN_ISSUES #9 ("up exited 7 after starting Studio"); the laptop
+    # RViz step after it never ran.
+    studio_ok=$(timeout 5 ssh -o BatchMode=yes "$LAPTOP_USER@$PI5_HOST" \
+      'curl -s http://127.0.0.1:2024/ok' 2>/dev/null || true)
+    [ "$studio_ok" = '{"ok":true}' ] && break
+  done
+  if [ "$studio_ok" = '{"ok":true}' ]; then
+    echo "      ready — BOTH steps, the link alone is blocked as mixed content:"
+    echo "        1. ssh -N -L 2024:localhost:2024 $LAPTOP_USER@$PI5_HOST"
+    echo "        2. open https://smith.langchain.com/studio/?baseUrl=http://127.0.0.1:2024"
+  else
+    echo "      ✗ not up after 30s — check on the Pi 5: tail /tmp/langgraph_dev.log"
+  fi
   ;;
 
 face)

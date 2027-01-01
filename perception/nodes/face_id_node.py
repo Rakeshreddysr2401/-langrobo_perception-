@@ -18,7 +18,9 @@ In   /vision/face_cmd     std_msgs/String JSON:
            one person in front, looking at the robot; turning the head slowly helps
        {"cmd": "forget", "name": "Rakesh", "id": ...}
        {"cmd": "list", "id": ...}          -> names
-       {"cmd": "who", "id": ...}           -> names in view right now
+       {"cmd": "who", "id": ...}           -> names in view (answered after ~1.6 s of looking)
+Asleep (no camera frames taken) unless /vision/faces has a subscriber, a face is being
+learnt, or a command came in the last 10 s.
 Out  /vision/face_result  std_msgs/String JSON: {"id", "cmd", "ok", "msg", ...}
 
 Privacy: fingerprints + one small face picture per person, in /maps/faces/
@@ -44,6 +46,9 @@ import face_gallery as fg  # noqa: E402
 # OpenCV's DNN spreads every inference over ALL cores by default: on the shared Jetson
 # that pushed the load average from ~6 to ~22 (2027-01-01) and steals bursts from nav.
 cv2.setNumThreads(int(os.environ.get("FACE_CV_THREADS", "2")))
+
+WAKE_S = 10.0           # awake this long after any command
+WHO_LOOK_S = 1.6        # "who" looks this long first: the name voter needs 2 of 3 frames at 2 Hz
 
 ENROLL_MIN_PX = 40      # a face narrower than this is too small to learn from
 ENROLL_MIN_SCORE = 0.9  # YuNet's own confidence for an enrolment look
@@ -73,8 +78,14 @@ class FaceId(Node):
         self.enrolling = None        # {"name", "id", "until", "feats", "best": (px, crop), "seen_two"}
         self.last_tick = 0.0
         self.last_faces = []
+        # Asleep unless asked (2027-01-01): with nobody on /vision/faces it cost ~12 % of a
+        # Jetson core just receiving 15 colour frames a second. Awake while /vision/faces has
+        # a subscriber, while learning a face, or for WAKE_S after any command.
+        self.image_sub = None
+        self.awake_until = 0.0
+        self.pending_who = []        # "who" asked while asleep: answered after WHO_LOOK_S of looking
 
-        self.create_subscription(Image, self.color_topic, self._on_image, qos_profile_sensor_data)
+        self.create_timer(0.5, self._sleep_or_wake)
         self.create_subscription(CameraInfo, info_topic, self._on_info, qos_profile_sensor_data)
         self.create_subscription(String, "/vision/face_cmd", self._on_cmd, 10)
         self.pub = self.create_publisher(String, "/vision/faces", 10)
@@ -82,6 +93,20 @@ class FaceId(Node):
         self.create_timer(1.0 / max(self.hz, self.enroll_hz), self._tick)
         self.get_logger().info(f"face_id up: {len(self.gallery.names())} people known; "
                                f"{self.color_topic} at {self.hz} Hz")
+
+    # -- asleep / awake -------------------------------------------------------
+    def _wanted(self, now):
+        return bool(self.enrolling) or now < self.awake_until or self.pub.get_subscription_count() > 0
+
+    def _sleep_or_wake(self):
+        now = time.monotonic()
+        if self._wanted(now) and self.image_sub is None:
+            self.image_sub = self.create_subscription(Image, self.color_topic, self._on_image,
+                                                      qos_profile_sensor_data)
+        elif not self._wanted(now) and self.image_sub is not None:
+            self.destroy_subscription(self.image_sub)
+            self.image_sub, self.latest, self.last_faces = None, None, []
+            self.voter = fg.NameVoter()
 
     # -- inputs ---------------------------------------------------------------
     def _on_image(self, msg):
@@ -100,6 +125,8 @@ class FaceId(Node):
         except ValueError:
             return
         what, name = cmd.get("cmd"), str(cmd.get("name", "")).strip()
+        self.awake_until = max(self.awake_until, time.monotonic() + WAKE_S)
+        self._sleep_or_wake()
         if what == "enroll":
             if not name or fg.slug(name) == fg.GUEST:
                 return self._reply(cmd, False, "needs a name")
@@ -115,12 +142,19 @@ class FaceId(Node):
         elif what == "list":
             self._reply(cmd, True, "", names=self.gallery.names())
         elif what == "who":
+            self.pending_who.append((time.monotonic() + WHO_LOOK_S, cmd))
+
+    def _answer_who(self, now):
+        due = [c for t, c in self.pending_who if now >= t]
+        self.pending_who = [(t, c) for t, c in self.pending_who if now < t]
+        for cmd in due:
             names = sorted({f["name"] for f in self.last_faces if f["name"]})
             self._reply(cmd, True, "", names=names, faces=len(self.last_faces))
 
     # -- work -----------------------------------------------------------------
     def _tick(self):
         now = time.monotonic()
+        self._answer_who(now)
         period = 1.0 / (self.enroll_hz if self.enrolling else self.hz)
         if now - self.last_tick < period * 0.9 or self.latest is None:
             return

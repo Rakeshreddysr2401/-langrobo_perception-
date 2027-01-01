@@ -56,6 +56,8 @@ class WallMarginView(Node):
         h, w = msg.info.height, msg.info.width
         if not h or not w:
             return
+        if self._pub.get_subscription_count() == 0:     # RViz-only drawing (2027-01-01)
+            return
         if self._res != msg.info.resolution:
             self._res, self._offsets = msg.info.resolution, self._disk(msg.info.resolution)
         wall = np.asarray(msg.data, dtype=np.int8).reshape(h, w) == LETHAL
