@@ -27,6 +27,7 @@
 #   ./rover nav        nav2 — click a goal, it plans and drives there (Phase 3)
 #   ./rover vlm        VLM pixel -> Nav2 goal bridge, for the Pi 5 brain (Phase 4)
 #   ./rover detect     YOLO + depth -> odom objects / people (TensorRT engine if built, else .pt)
+#   ./rover face       who is who: family faces by name, else "guest" (/vision/faces)
 #   ./rover engine     build the YOLO TensorRT engine for this JetPack's TensorRT (~8 min, GPU)
 #   ./rover track      keep seeing ONE locked thing every frame (/target/lock -> /target/state); sees only, never drives
 #   ./rover approach L DRIVES: closed-loop "go near <L>" (YOLO finds it, the tracker refines it, /reach drives)
@@ -1250,6 +1251,30 @@ voice)
   echo "  containing the name becomes a turn (wake_detector line above says how it"
   echo "  is heard). Watch a turn land:"
   echo "     https://smith.langchain.com  ->  project pi5  ->  run turn:voice"
+  ;;
+
+face)
+  need_container
+  # Who is who (2027-01-01): OpenCV YuNet finds faces in the colour stream, SFace makes
+  # a fingerprint, perception/nodes/face_gallery.py names it (or "guest"). CPU only,
+  # ~13 % of a core at 2 Hz. Fingerprints + one picture per person in maps/faces/
+  # (never in git). Models = OpenCV Zoo files; YuNet 2022mar is the one OpenCV 4.6 reads:
+  #   models/face/face_detection_yunet_2022mar.onnx  (opencv_zoo @c97242c, sha256 50ef07f7...)
+  #   models/face/face_recognition_sface_2021dec.onnx (opencv_zoo main, sha256 0ba9fbfa...)
+  for m in face_detection_yunet_2022mar.onnx face_recognition_sface_2021dec.onnx; do
+    [ -f "$REPO/models/face/$m" ] || die "no models/face/$m -- see the comment above ./rover face for where it comes from"
+  done
+  mkdir -p "$REPO/maps/faces" && chmod 700 "$REPO/maps/faces"
+  assert_rate /camera/camera0/color/image_raw 5 "colour camera" || die "no colour stream -- ./rover camera"
+  kill_match 'face_id_node.py'
+  echo "[face] faces -> names (family) or guest, on /vision/faces"
+  dexec "exec python3 $PERCEPTION/nodes/face_id_node.py > /tmp/face_id.log 2>&1"
+  sleep 6
+  rexec "grep -m1 'face_id up' /tmp/face_id.log | sed 's/^.*face_id up/      face_id up/'" || true
+  echo "  GATE face:"
+  assert_rate /vision/faces 1 "faces" || die "face_id is not publishing -- ./rover logs face_id"
+  echo "  Meet someone:  {\"cmd\":\"enroll\",\"name\":\"Rakesh\"} on /vision/face_cmd (std_msgs/String)"
+  echo "  Result:        ros2 topic echo /vision/face_result"
   ;;
 
 detect)

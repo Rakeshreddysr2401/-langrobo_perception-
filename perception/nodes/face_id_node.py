@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""face_id_node.py — names the faces KINO sees: a family member, or "guest".
+
+  ./rover face            starts it (the `face` layer)
+
+Camera colour -> OpenCV YuNet (finds faces, ~20 ms at 448x252 on the Jetson CPU)
+-> OpenCV SFace (a 128-number fingerprint per face) -> face_gallery.py (whose?).
+Both models are OpenCV Zoo files in models/face/ (see ./rover face for where they
+come from); nothing new in the image, no GPU.
+
+Out  /vision/faces        std_msgs/String JSON, every tick (hz), also when empty:
+       {"stamp": s, "w": px, "h": px, "faces": [
+          {"name": "Amma" | "guest" | null (not sure yet), "seen_as": this frame's guess,
+           "score": cosine, "bearing_deg": + = left of centre, "px": face width,
+           "box": [x, y, w, h]}]}
+In   /vision/face_cmd     std_msgs/String JSON:
+       {"cmd": "enroll", "name": "Rakesh", "seconds": 15, "id": "any"}
+           one person in front, looking at the robot; turning the head slowly helps
+       {"cmd": "forget", "name": "Rakesh", "id": ...}
+       {"cmd": "list", "id": ...}          -> names
+       {"cmd": "who", "id": ...}           -> names in view right now
+Out  /vision/face_result  std_msgs/String JSON: {"id", "cmd", "ok", "msg", ...}
+
+Privacy: fingerprints + one small face picture per person, in /maps/faces/
+(the Jetson's ~/rover/maps, never in git). Nothing leaves the robot from here.
+"""
+import json
+import math
+import os
+import sys
+import time
+
+import cv2
+import rclpy
+from cv_bridge import CvBridge
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import CameraInfo, Image
+from std_msgs.msg import String
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import face_gallery as fg  # noqa: E402
+
+ENROLL_MIN_PX = 40      # a face narrower than this is too small to learn from
+ENROLL_MIN_SCORE = 0.9  # YuNet's own confidence for an enrolment look
+
+
+class FaceId(Node):
+    def __init__(self):
+        super().__init__("face_id")
+        p = lambda n, v: self.declare_parameter(n, v).value          # noqa: E731
+        self.color_topic = p("color_topic", "/camera/camera0/color/image_raw")
+        info_topic = p("info_topic", "/camera/camera0/color/camera_info")
+        self.hz = float(p("hz", 2.0))
+        self.enroll_hz = float(p("enroll_hz", 6.0))
+        self.min_px = int(p("min_face_px", 24))          # smaller faces are reported as found, never named
+        self.det_score = float(p("detect_score", 0.75))
+        models = p("models", "/models/face")
+        self.gallery = fg.Gallery(p("gallery", "/maps/faces/gallery.json"))
+
+        self.det = cv2.FaceDetectorYN.create(
+            os.path.join(models, "face_detection_yunet_2022mar.onnx"), "", (320, 320), self.det_score, 0.3, 50)
+        self.rec = cv2.FaceRecognizerSF.create(os.path.join(models, "face_recognition_sface_2021dec.onnx"), "")
+        self.bridge = CvBridge()
+        self.voter = fg.NameVoter()
+        self.latest = None
+        self.fx = self.cx = None
+        self.size = None
+        self.enrolling = None        # {"name", "id", "until", "feats", "best": (px, crop), "seen_two"}
+        self.last_tick = 0.0
+        self.last_faces = []
+
+        self.create_subscription(Image, self.color_topic, self._on_image, qos_profile_sensor_data)
+        self.create_subscription(CameraInfo, info_topic, self._on_info, qos_profile_sensor_data)
+        self.create_subscription(String, "/vision/face_cmd", self._on_cmd, 10)
+        self.pub = self.create_publisher(String, "/vision/faces", 10)
+        self.res = self.create_publisher(String, "/vision/face_result", 10)
+        self.create_timer(1.0 / max(self.hz, self.enroll_hz), self._tick)
+        self.get_logger().info(f"face_id up: {len(self.gallery.names())} people known; "
+                               f"{self.color_topic} at {self.hz} Hz")
+
+    # -- inputs ---------------------------------------------------------------
+    def _on_image(self, msg):
+        self.latest = msg
+
+    def _on_info(self, msg):
+        self.fx, self.cx = msg.k[0], msg.k[2]
+
+    def _reply(self, cmd, ok, msg, **extra):
+        self.res.publish(String(data=json.dumps({"id": cmd.get("id"), "cmd": cmd.get("cmd"),
+                                                 "ok": ok, "msg": msg, **extra})))
+
+    def _on_cmd(self, msg):
+        try:
+            cmd = json.loads(msg.data)
+        except ValueError:
+            return
+        what, name = cmd.get("cmd"), str(cmd.get("name", "")).strip()
+        if what == "enroll":
+            if not name or fg.slug(name) == fg.GUEST:
+                return self._reply(cmd, False, "needs a name")
+            if self.enrolling:
+                return self._reply(cmd, False, f"already learning {self.enrolling['name']}")
+            secs = min(max(float(cmd.get("seconds", 15)), 5.0), 60.0)
+            self.enrolling = {"name": name, "cmd": cmd, "until": time.monotonic() + secs,
+                              "feats": [], "best": None, "seen_two": 0, "looks": 0}
+            self.get_logger().info(f"learning {name} for {secs:.0f} s")
+        elif what == "forget":
+            ok = self.gallery.forget(name)
+            self._reply(cmd, ok, f"forgot {name}" if ok else f"no one called {name}")
+        elif what == "list":
+            self._reply(cmd, True, "", names=self.gallery.names())
+        elif what == "who":
+            names = sorted({f["name"] for f in self.last_faces if f["name"]})
+            self._reply(cmd, True, "", names=names, faces=len(self.last_faces))
+
+    # -- work -----------------------------------------------------------------
+    def _tick(self):
+        now = time.monotonic()
+        period = 1.0 / (self.enroll_hz if self.enrolling else self.hz)
+        if now - self.last_tick < period * 0.9 or self.latest is None:
+            return
+        self.last_tick = now
+        msg, self.latest = self.latest, None
+        img = self.bridge.imgmsg_to_cv2(msg, "bgr8")
+        h, w = img.shape[:2]
+        if self.size != (w, h):
+            self.det.setInputSize((w, h))
+            self.size = (w, h)
+        _, found = self.det.detect(img)
+        found = [] if found is None else list(found)
+
+        looks, faces = [], []
+        for f in found:
+            x, y, fw, fh = (float(v) for v in f[:4])
+            bearing = 0.0
+            if self.fx:
+                bearing = -math.degrees(math.atan2(x + fw / 2 - self.cx, self.fx))
+            face = {"name": None, "seen_as": None, "score": 0.0, "bearing_deg": round(bearing, 1),
+                    "px": int(fw), "box": [int(x), int(y), int(fw), int(fh)], "_f": f}
+            if fw >= self.min_px:
+                feat = self.rec.feature(self.rec.alignCrop(img, f)).flatten().tolist()
+                face["_feat"] = feat
+                name, score, _ = self.gallery.match(feat)
+                face.update(seen_as=name, score=round(score, 3))
+                looks.append((bearing, name))
+            faces.append(face)
+
+        stable = self.voter.update(looks, now)
+        named = [f for f in faces if f["seen_as"] is not None]
+        for f, s in zip(named, stable):
+            f["name"] = s
+        if self.enrolling:
+            self._enroll_step(img, faces, now)
+        for f in faces:
+            f.pop("_f", None)
+            f.pop("_feat", None)
+        self.last_faces = faces
+        self.pub.publish(String(data=json.dumps({"stamp": msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9,
+                                                 "w": w, "h": h, "faces": faces})))
+
+    def _enroll_step(self, img, faces, now):
+        e = self.enrolling
+        good = [f for f in faces if f["px"] >= ENROLL_MIN_PX and float(f["_f"][14]) >= ENROLL_MIN_SCORE
+                and "_feat" in f]
+        if len([f for f in faces if f["px"] >= ENROLL_MIN_PX]) > 1:
+            e["seen_two"] += 1                      # two big faces: whose is it? skip the frame
+        elif good:
+            f = good[0]
+            e["feats"].append(f["_feat"])
+            e["looks"] += 1
+            if e["best"] is None or f["px"] > e["best"][0]:
+                e["best"] = (f["px"], self.rec.alignCrop(img, f["_f"]))
+        if now < e["until"]:
+            return
+        self.enrolling = None
+        cmd = e["cmd"]
+        if not e["feats"]:
+            why = ("two people were in front of me; only the person being saved, please"
+                   if e["seen_two"] else
+                   "I could not see a face clearly: come about an arm's length away, in good light")
+            return self._reply(cmd, False, why, name=e["name"])
+        ok, msg, n = self.gallery.enroll(e["name"], e["feats"])
+        if ok and e["best"] is not None:
+            cv2.imwrite(self.gallery.thumb_path(self.gallery.find_name(e["name"])), e["best"][1])
+            os.chmod(self.gallery.thumb_path(self.gallery.find_name(e["name"])), 0o600)
+        self.get_logger().info(f"enrol {e['name']}: {msg} ({e['looks']} looks, {n} kept)")
+        self._reply(cmd, ok, msg, name=e["name"], samples=n, looks=e["looks"])
+
+
+def main():
+    rclpy.init()
+    node = FaceId()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()
