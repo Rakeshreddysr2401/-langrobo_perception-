@@ -71,6 +71,29 @@ def test_fused():
     print('  ok  fused_obstacles: corners, own outline, freshness')
 
 
+def imu_bytes(s, wz, frame_id='imu_link'):
+    """A serialized sensor_msgs/Imu, as a raw subscription delivers it (turn_gate reads it raw since 2027-01-01)."""
+    from rclpy.serialization import serialize_message
+    from sensor_msgs.msg import Imu
+    m = Imu()
+    m.header.stamp.sec, m.header.stamp.nanosec = int(s), int(round((s % 1) * 1e9))
+    m.header.frame_id = frame_id
+    m.angular_velocity.z = wz
+    return serialize_message(m)
+
+
+def test_raw_gyro_read():
+    from rclpy.serialization import deserialize_message
+    from sensor_msgs.msg import Imu
+    for fid in ('', 'a', 'imu', 'imu_link', 'base_link_gyro'):      # every alignment of the frame_id
+        for wz in (0.0, -1.25, 3.5e-3):
+            b = imu_bytes(123.456789, wz, fid)
+            m = deserialize_message(b, Imu)
+            assert TG.stamp_wz(b) == (m.header.stamp.sec + m.header.stamp.nanosec * 1e-9, wz), (fid, wz)
+    assert TG.stamp_wz(b[:-8]) is None, 'a short message is not guessed at'
+    print('  ok  turn_gate: raw gyro read = decoded message, every frame_id alignment')
+
+
 def test_gate():
     n = FakeNode()
     g = TG.TurnGate(n)
@@ -79,8 +102,7 @@ def test_gate():
     def feed(a, b, wz):                                    # gyro at 200 Hz from t0+a to t0+b
         for k in range(int(round((b - a) / 0.005))):
             s = t0 + a + k * 0.005
-            g._gyro(NS(header=NS(stamp=NS(sec=int(s), nanosec=int(round((s % 1) * 1e9)))),
-                       angular_velocity=NS(z=wz)))
+            g._gyro(imu_bytes(s, wz))                       # raw, as the robot's subscription delivers it
     assert not g.still(t0 + 1.0), 'starting up, no history yet: dropped quietly'
     feed(1.0, 2.0, 0.0)
     assert g.still(t0 + 1.95), 'standing still'
@@ -95,5 +117,6 @@ def test_gate():
 
 if __name__ == '__main__':
     test_fused()
+    test_raw_gyro_read()
     test_gate()
     print('SUITE PASS')
