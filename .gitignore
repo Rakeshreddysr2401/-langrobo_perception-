@@ -88,3 +88,4 @@ logs/*.jpg
 logs/*.json
 # One-off analysis scripts written during a session (not ./rover tools).
 logs/scratch_*/
+logs/start_rover.log*

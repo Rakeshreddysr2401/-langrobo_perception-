@@ -1,7 +1,8 @@
 [Unit]
-Description=Kino rover: bring the whole stack up after boot (./rover up). NOT enabled by default.
+Description=Kino rover: the whole robot at power-on (start_rover --boot). Enable: sudo ops/install_services.sh --boot-up
 After=docker.service network-online.target
 Wants=network-online.target
+Requires=docker.service
 
 [Service]
 Type=oneshot
@@ -9,8 +10,13 @@ RemainAfterExit=yes
 User=rakhi24
 WorkingDirectory=/home/rakhi24/rover
 Environment=SSH_AUTH_SOCK=
-ExecStart=/home/rakhi24/rover/rover up
-TimeoutStartSec=900
+Environment=HOME=/home/rakhi24
+# waits for the Pi 5 (cable) and the D555, runs ./rover up (2 tries), fixes the ESP32 boot
+# miss, starts faces, then KINO says "KINO is ready" (or what is not working). Never drives.
+ExecStart=/home/rakhi24/rover/ops/start_rover.sh start --boot
+ExecStop=/home/rakhi24/rover/ops/start_rover.sh stop
+TimeoutStartSec=1800
+TimeoutStopSec=120
 
 [Install]
 WantedBy=multi-user.target

@@ -1182,7 +1182,7 @@ up)
   fi
 
   echo
-  "$0" view || true
+  [ "${VIEW:-1}" = 1 ] && { "$0" view || true; } || echo "  (RViz search skipped: VIEW=0)"
 
   # Again, now everything is up: on 2026-09-09 the link was healthy at the
   # first check and decayed to nothing during bring-up (STARTUP.md §4).
